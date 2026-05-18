@@ -893,9 +893,28 @@ void pollSerialCmd() {
       buf.trim();
       if (buf.equalsIgnoreCase("checkint") || buf.equalsIgnoreCase("i")) {
         runIntPinCheck();
+      } else if (buf.equalsIgnoreCase("maskoff")) {
+        // Temporarily expose INT_D events so we can see what the chip
+        // is doing. Restored to 1 on next initAS3935() (watchdog re-init,
+        // sensor recovery, "maskon" command). Used for live storm debug.
+        maskWrite(REG_LCO_INT, MASK_DIST_BIT, 0);
+        Serial.println(F("[cmd] MASK_DIST=0 — disturbers will now print"));
+      } else if (buf.equalsIgnoreCase("maskon")) {
+        maskWrite(REG_LCO_INT, MASK_DIST_BIT, MASK_DIST_BIT);
+        Serial.println(F("[cmd] MASK_DIST=1 — disturbers suppressed"));
+      } else if (buf.equalsIgnoreCase("stat")) {
+        uint8_t r0=0, r1=0, r2=0, r3=0, r7=0, r8=0;
+        i2cRead(0x00, r0); i2cRead(0x01, r1); i2cRead(0x02, r2);
+        i2cRead(0x03, r3); i2cRead(0x07, r7); i2cRead(0x08, r8);
+        Serial.printf("[stat] AFE=0x%02X NF_WDG=0x%02X CLSTAT_SREJ=0x%02X "
+                      "LCO_INT=0x%02X DIST=0x%02X TUN=0x%02X\r\n",
+                      r0, r1, r2, r3, r7, r8);
+        Serial.printf("[stat] runtime: NF=%u WD=%u SR=%u AFE=%s strikes=%lu\r\n",
+                      noiseFloor, watchdogLvl, spikeRej,
+                      outdoorMode ? "OUT" : "IN", (unsigned long)strikeCount);
       } else if (buf.length() > 0) {
         Serial.print(F("[cmd] unknown: ")); Serial.println(buf);
-        Serial.println(F("[cmd] try: checkint"));
+        Serial.println(F("[cmd] try: checkint | maskoff | maskon | stat"));
       }
       buf = "";
     } else if (buf.length() < 24) {
