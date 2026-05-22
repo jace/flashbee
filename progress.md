@@ -1,7 +1,59 @@
 # Flashbee — storm-detection debug, in progress
 
-Continuation notes for picking this up on another machine. Most recent
-session was 2026-05-09/10, during an actual thunderstorm.
+Most recent session was 2026-05-18, during an active overhead storm
+~10 km north of Graz.
+
+## 2026-05-18 session — first real [L] of the project
+
+Storm directly over Graz, audible thunder, visible lightning. Started
+the session matching the state in progress.md: AFE_GB_OUTDOOR, NF=2,
+WD=2, SR=2, MASK_DIST=1. Multi-hour silence pattern still present.
+
+**Live experiments, in order:**
+
+1. `maskoff` → `[D]` flood within seconds. AFE was receiving RF the
+   whole time, just suppressed.
+2. AFE → INDOOR via settings UI. `[D]` rate increased; still zero `[L]`
+   despite strikes within ~5 km. Conclusion: indoor over-amplifies in
+   this RF environment — chip classifier rejects every pulse as
+   disturber.
+3. Flashed new CLI commands `wd N` / `sr N` (see below). Tried
+   `wd 1 + sr 0 + maskoff` indoors — still no `[L]`, only `[D]`.
+4. AFE → OUTDOOR + WD=1 + SR=0 + MASK_DIST=1. **First `[L]` of the
+   session within ~minutes**: `strike #1 d=0x11 e=17022` (≈17 km).
+5. Subsequent visible flash (21:06:59) produced no `[L]` and no `[D]`
+   — RF profile of any given strike is variable. Sample size too small
+   to claim "OUTDOOR + WD=1/SR=0" is *the* setting, but it's the first
+   combination that ever produced `[L]` from this hardware.
+
+**Key revision to prior hypothesis:** the hours-of-silence in the
+2026-05-09/10 entry was *not* AFE_GB_OUTDOOR being insensitive — it
+was OUTDOOR **plus** WD=2/SR=2 plus a not-quite-overhead storm. One
+notch looser on each filter (WD=1, SR=0) with OUTDOOR gave a real
+detection. INDOOR is the wrong direction for this location.
+
+**`tightenFilters()` ratchet, still alive.** With MASK_DIST=0, every
+`[D]` runs the ratchet and bumps WD back up toward 10 (SR toward 11).
+That immediately undoes any user-set `wd 1`. Workaround during the
+session: `maskon` so disturbers are suppressed and `tighten` doesn't
+fire. Proper fix is a "filters pinned" flag set by `wd`/`sr` commands
+and respected by `tightenFilters`, but that's a follow-up.
+
+**One-off I2C glitch** during the AFE-mode switch in settings:
+```
+[esp32-hal-i2c-ng.c:321] i2cRead(): i2c_master_receive failed:
+  [259] ESP_ERR_INVALID_STATE
+[Wire.cpp:527] requestFrom(): i2cRead returned Error 259
+```
+Recovered immediately (strike #1 came in seconds later). Single
+event — not yet a pattern. Touch (0x2E) and AS3935 (0x03) share the
+bus, contention plausible. Note in case it shows up again.
+
+**Touchscreen note:** short flicks register as taps. Hit the swipe
+gesture more reliably with slower drags > ~150 ms. Not blocking; pre-
+existing UX issue.
+
+## Original symptom
 
 ## Original symptom
 
@@ -51,34 +103,40 @@ the `maskoff` window — we don't.
 `checkint` consistently reports ~3935 Hz (expected 3906 Hz, well inside
 ±3.5% tolerance) — INT path good, antenna tuned, chip responsive.
 
-## Leading hypothesis
+## Leading hypothesis (superseded — see 2026-05-18 above)
 
-**AFE gain too low for the location.** `AFE_GB_OUTDOOR` (lower gain)
-assumes open-air RF; indoors / sheltered the walls attenuate the
-~500 kHz band enough that signals don't even reach the noise-floor
-threshold. The chip is correctly classifying "nothing" as nothing.
+Old reading: AFE gain too low → flip to INDOOR.
+Updated reading: INDOOR over-amplifies in this RF environment and
+puts every pulse into the disturber bucket. OUTDOOR + WD=1/SR=0 is
+the first combination that produced `[L]`. The 2026-05-09/10 silence
+was the *filter* settings (WD=2/SR=2), not the AFE gain.
 
 ## To try next
 
-1. **Switch to `AFE_GB_INDOOR`** via the settings screen (swipe to
-   settings, tap `IN`). Expect: `[NH]` starts firing immediately,
-   then `[D]` and (during thunder) `INT_L`. Persists in NVS.
-
-2. If that doesn't help, physically relocate the device — outdoors
-   in outdoor mode, or near a window.
-
-3. If indoor mode + good location *still* yields zero events during
-   audible thunder, suspect the AS3935 module hardware (antenna,
-   AFE input filter caps). The chip itself is known good (`checkint`).
+1. Fix the `tightenFilters()` ratchet so `wd`/`sr` actually pin the
+   filter level for the duration of a debug probe (see Stuff-to-clean-
+   up). Currently `wd 1` survives only until the next `[D]` when
+   MASK_DIST=0. Workaround during a session: `maskon` + `wd 1` + `sr 0`.
+2. Bake `WD=1, SR=0` into the OUTDOOR init defaults? Tempting after
+   tonight, but n=1 strike. Need at least one more storm to validate
+   before changing the defaults.
+3. Antenna placement experiment — move the device near a window or
+   outside the enclosure during a future storm and compare hit rate.
 
 ## Stuff to clean up eventually (not blocking)
 
+- **`tightenFilters` ratchet undoes user `wd`/`sr` commands.** Need
+  a `filtersPinned` flag set by the CLI commands and respected by
+  `tightenFilters` / `loosenFilters`. Cleared on `initAS3935()`.
 - `maskoff` reverts on watchdog re-init. Fine for a probe, but if we
   want it to stick we'd need a runtime flag honored by `initAS3935()`.
 - The 10-min watchdog re-init also re-applies all init regs every
   time the chip is silent. That's correct for a wedged chip but
   spammy when the chip is just genuinely quiet. Possibly distinguish
   "chip not responding to I²C" from "chip responding but no IRQs".
+- Transient I²C `ESP_ERR_INVALID_STATE` during settings UI on
+  2026-05-18 — shared bus with touch (0x2E). Single event, watch for
+  recurrence.
 - `critical-issues.md` is deleted in the working tree; decide whether
   to keep that deletion (was a planning doc, probably stale now).
 - `resume/` directory is untracked — unrelated to this work.
@@ -90,6 +148,9 @@ threshold. The chip is correctly classifying "nothing" as nothing.
 | `checkint` | Verify INT line + antenna tune. Non-destructive.           |
 | `maskoff`  | Set MASK_DIST=0 (disturbers visible). Reverts on re-init.  |
 | `maskon`   | Set MASK_DIST=1 (default; disturbers suppressed).          |
+| `wd N`     | Set WDTH=N (0..15). Reverts on re-init AND on next `[D]`   |
+|            |   if MASK_DIST=0 (tightenFilters ratchet — see above).     |
+| `sr N`     | Set SREJ=N (0..15). Same revert behaviour as `wd`.         |
 | `stat`     | Dump AS3935 regs + runtime state.                          |
 
 Aliases: `checkint` also accepts `i`.
