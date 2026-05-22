@@ -9,6 +9,8 @@
 #include <Preferences.h>
 #include <esp_sleep.h>
 #include <driver/gpio.h>
+#include "settings.h"
+#include "cli.h"
 
 // ── Display ─────────────────────────────────────────────────────
 TFT_eSPI    tft = TFT_eSPI();
@@ -881,67 +883,17 @@ void runIntPinCheck() {
   Serial.println(F("[checkint] resumed normal operation"));
 }
 
-// Read accumulated chars from Serial and dispatch when we see a newline.
-// Currently only "checkint" is recognised. Kept tiny on purpose — not
-// a real REPL.
+// Read accumulated chars from Serial and dispatch via cli::parseAndExec().
+// Buffer max 96 chars — enough for "mqtt host port user password" lines.
 void pollSerialCmd() {
   static String buf;
   while (Serial.available()) {
     char c = Serial.read();
     if (c == '\r') continue;
     if (c == '\n') {
-      buf.trim();
-      if (buf.equalsIgnoreCase("checkint") || buf.equalsIgnoreCase("i")) {
-        runIntPinCheck();
-      } else if (buf.equalsIgnoreCase("maskoff")) {
-        // Temporarily expose INT_D events so we can see what the chip
-        // is doing. Restored to 1 on next initAS3935() (watchdog re-init,
-        // sensor recovery, "maskon" command). Used for live storm debug.
-        maskWrite(REG_LCO_INT, MASK_DIST_BIT, 0);
-        Serial.println(F("[cmd] MASK_DIST=0 — disturbers will now print"));
-      } else if (buf.equalsIgnoreCase("maskon")) {
-        maskWrite(REG_LCO_INT, MASK_DIST_BIT, MASK_DIST_BIT);
-        Serial.println(F("[cmd] MASK_DIST=1 — disturbers suppressed"));
-      } else if (buf.startsWith("wd ") || buf.startsWith("WD ")) {
-        // Runtime watchdog threshold (WDTH, reg 0x01 bits 3:0). 0..15 valid;
-        // calibrated range is roughly 0..10. Lower = more sensitive to weak
-        // pulses (= candidate lightning instead of disturber). Reverts on
-        // next initAS3935() (watchdog re-init / sensor recovery).
-        int v = buf.substring(3).toInt();
-        if (v < 0 || v > 15) {
-          Serial.println(F("[cmd] wd: 0..15"));
-        } else {
-          watchdogLvl = (uint8_t)v;
-          maskWrite(REG_NF_WDG, WDTH_MASK, watchdogLvl & WDTH_MASK);
-          Serial.printf("[cmd] WDTH=%u\r\n", watchdogLvl);
-        }
-      } else if (buf.startsWith("sr ") || buf.startsWith("SR ")) {
-        // Runtime spike rejection (SREJ, reg 0x02 bits 3:0). Lower = real
-        // strikes more likely to survive classification. Reverts on re-init.
-        int v = buf.substring(3).toInt();
-        if (v < 0 || v > 15) {
-          Serial.println(F("[cmd] sr: 0..15"));
-        } else {
-          spikeRej = (uint8_t)v;
-          maskWrite(REG_CLSTAT_SREJ, SREJ_MASK, spikeRej & SREJ_MASK);
-          Serial.printf("[cmd] SREJ=%u\r\n", spikeRej);
-        }
-      } else if (buf.equalsIgnoreCase("stat")) {
-        uint8_t r0=0, r1=0, r2=0, r3=0, r7=0, r8=0;
-        i2cRead(0x00, r0); i2cRead(0x01, r1); i2cRead(0x02, r2);
-        i2cRead(0x03, r3); i2cRead(0x07, r7); i2cRead(0x08, r8);
-        Serial.printf("[stat] AFE=0x%02X NF_WDG=0x%02X CLSTAT_SREJ=0x%02X "
-                      "LCO_INT=0x%02X DIST=0x%02X TUN=0x%02X\r\n",
-                      r0, r1, r2, r3, r7, r8);
-        Serial.printf("[stat] runtime: NF=%u WD=%u SR=%u AFE=%s strikes=%lu\r\n",
-                      noiseFloor, watchdogLvl, spikeRej,
-                      outdoorMode ? "OUT" : "IN", (unsigned long)strikeCount);
-      } else if (buf.length() > 0) {
-        Serial.print(F("[cmd] unknown: ")); Serial.println(buf);
-        Serial.println(F("[cmd] try: checkint | maskoff | maskon | wd N | sr N | stat"));
-      }
+      cli::parseAndExec(buf, Serial);
       buf = "";
-    } else if (buf.length() < 24) {
+    } else if (buf.length() < 96) {
       buf += c;
     } else {
       buf = "";

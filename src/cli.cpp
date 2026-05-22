@@ -1,0 +1,152 @@
+#include "cli.h"
+#include "settings.h"
+
+// These are defined in main.ino in the global namespace. Declared here
+// so cli.cpp can call them without a header churn. strikeCount is `int`
+// in main.ino — match it here (extern type mismatch links but reads
+// wrong bytes).
+extern void runIntPinCheck();
+extern bool i2cRead(uint8_t reg, uint8_t& v);
+extern void setAfeMode(uint8_t gbValue);
+extern int  strikeCount;
+extern bool outdoorMode;
+
+namespace cli {
+
+static bool argInt(const String& line, size_t prefixLen, long& out) {
+  String tail = line.substring(prefixLen);
+  tail.trim();
+  if (!tail.length()) return false;
+  out = tail.toInt();
+  return true;
+}
+
+static bool argOnOff(const String& line, size_t prefixLen, bool& out) {
+  String tail = line.substring(prefixLen);
+  tail.trim();
+  if (tail.equalsIgnoreCase("on"))  { out = true;  return true; }
+  if (tail.equalsIgnoreCase("off")) { out = false; return true; }
+  if (tail.equalsIgnoreCase("in"))  { out = true;  return true; }
+  if (tail.equalsIgnoreCase("out")) { out = false; return true; }
+  return false;
+}
+
+static void cmdStat(Print& out) {
+  uint8_t r0=0, r1=0, r2=0, r3=0, r7=0, r8=0;
+  i2cRead(0x00, r0); i2cRead(0x01, r1); i2cRead(0x02, r2);
+  i2cRead(0x03, r3); i2cRead(0x07, r7); i2cRead(0x08, r8);
+  out.printf("[stat] AFE=0x%02X NF_WDG=0x%02X CLSTAT_SREJ=0x%02X "
+             "LCO_INT=0x%02X DIST=0x%02X TUN=0x%02X\r\n",
+             r0, r1, r2, r3, r7, r8);
+  const auto& k = settings::live;
+  out.printf("[stat] NF=%u WD=%u SR=%u MNL=%u MASK=%u TUN=%u "
+             "WDT=%us AFE=%s PIN=%u strikes=%ld\r\n",
+             k.nf, k.wd, k.sr, k.mnl, k.mask ? 1 : 0, k.tuncap,
+             k.wdt_sec, outdoorMode ? "OUT" : "IN", k.pin ? 1 : 0,
+             (long)strikeCount);
+}
+
+bool parseAndExec(const String& raw, Print& out) {
+  String line = raw; line.trim();
+  if (!line.length()) return false;
+
+  // -- AS3935 probes / status --
+  if (line.equalsIgnoreCase("checkint") || line.equalsIgnoreCase("i")) {
+    runIntPinCheck(); return true;
+  }
+  if (line.equalsIgnoreCase("stat")) { cmdStat(out); return true; }
+  if (line.equalsIgnoreCase("help")) { printHelp(out); return true; }
+
+  // -- chip knobs --
+  if (line.equalsIgnoreCase("maskoff")) {
+    settings::setMask(false);
+    out.println(F("[cmd] MASK_DIST=0 — disturbers will now print"));
+    return true;
+  }
+  if (line.equalsIgnoreCase("maskon")) {
+    settings::setMask(true);
+    out.println(F("[cmd] MASK_DIST=1 — disturbers suppressed"));
+    return true;
+  }
+  long v;
+  if (line.startsWith("wd ") || line.startsWith("WD ")) {
+    if (argInt(line, 3, v) && v >= 0 && v <= 15) {
+      settings::setWd((uint8_t)v);
+      out.printf("[cmd] WDTH=%ld\r\n", v); return true;
+    }
+    out.println(F("[cmd] wd: 0..15")); return true;
+  }
+  if (line.startsWith("sr ") || line.startsWith("SR ")) {
+    if (argInt(line, 3, v) && v >= 0 && v <= 15) {
+      settings::setSr((uint8_t)v);
+      out.printf("[cmd] SREJ=%ld\r\n", v); return true;
+    }
+    out.println(F("[cmd] sr: 0..15")); return true;
+  }
+  if (line.startsWith("nf ")) {
+    if (argInt(line, 3, v) && v >= 0 && v <= 7) {
+      settings::setNf((uint8_t)v);
+      out.printf("[cmd] NF=%ld\r\n", v); return true;
+    }
+    out.println(F("[cmd] nf: 0..7")); return true;
+  }
+  if (line.startsWith("mnl ")) {
+    if (argInt(line, 4, v) && v >= 0 && v <= 3) {
+      settings::setMnl((uint8_t)v);
+      out.printf("[cmd] MNL=%ld\r\n", v); return true;
+    }
+    out.println(F("[cmd] mnl: 0..3 (1/5/9/16 strikes)")); return true;
+  }
+  if (line.startsWith("afe ")) {
+    // setAfeMode() is the existing single source of truth for AFE_GB —
+    // it persists via NVS_KEY_AFE and prints "[afe] mode -> ..." itself.
+    // Raw register values (datasheet §8.10): 0x24 = INDOOR, 0x1C = OUTDOOR.
+    bool on;
+    if (argOnOff(line, 4, on)) {
+      setAfeMode(on ? 0x24 : 0x1C);
+      return true;
+    }
+    out.println(F("[cmd] afe: in|out")); return true;
+  }
+  if (line.startsWith("tuncap ")) {
+    if (argInt(line, 7, v) && v >= 0 && v <= 15) {
+      settings::setTuncap((uint8_t)v);
+      out.printf("[cmd] TUNCAP=%ld\r\n", v); return true;
+    }
+    out.println(F("[cmd] tuncap: 0..15")); return true;
+  }
+  if (line.startsWith("wdt ")) {
+    if (argInt(line, 4, v) && v >= 60 && v <= 3600) {
+      settings::setWdtSec((uint16_t)v);
+      out.printf("[cmd] WDT=%lds\r\n", v); return true;
+    }
+    out.println(F("[cmd] wdt: 60..3600 (seconds)")); return true;
+  }
+  if (line.startsWith("pin ")) {
+    bool on;
+    if (argOnOff(line, 4, on)) {
+      settings::setPin(on);
+      out.printf("[cmd] PIN=%s\r\n", on ? "on" : "off"); return true;
+    }
+    out.println(F("[cmd] pin: on|off")); return true;
+  }
+  if (line.equalsIgnoreCase("save")) {
+    settings::save(); out.println(F("[cmd] saved")); return true;
+  }
+  if (line.equalsIgnoreCase("reset")) {
+    settings::reset();
+    out.println(F("[cmd] defaults restored (not yet saved)")); return true;
+  }
+
+  out.print(F("[cmd] unknown: ")); out.println(line);
+  printHelp(out);
+  return false;
+}
+
+void printHelp(Print& out) {
+  out.println(F("[cmd] try: checkint | maskoff | maskon | wd N | sr N | "
+                "nf N | mnl N | afe in|out | tuncap N | wdt N | pin on|off | "
+                "save | reset | stat"));
+}
+
+}  // namespace cli
