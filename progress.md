@@ -1,7 +1,40 @@
 # Flashbee — storm-detection debug, in progress
 
-Most recent session was 2026-05-18, during an active overhead storm
-~10 km north of Graz.
+Most recent session: 2026-05-22, Wave 0 of the remote-ops refactor.
+Previous sessions were 2026-05-18 (during an active overhead storm
+~10 km north of Graz) and earlier.
+
+## 2026-05-22 — Wave 0 done (settings registry + CLI extraction)
+
+Plan: `docs/superpowers/plans/2026-05-22-remote-ops.md`. Spec:
+`docs/superpowers/specs/2026-05-19-remote-ops-design.md`.
+
+Added a typed NVS-backed settings registry (`src/settings.{h,cpp}`)
+that owns NF/WD/SR/MNL/MASK/TUN/WDT/PIN. AFE_GB stays on the existing
+`setAfeMode()`/`NVS_KEY_AFE` path to avoid key collision. Extracted
+serial CLI dispatch into `src/cli.{h,cpp}` (`cli::parseAndExec(line,
+Print&)`), reused later by the MQTT cmd topic.
+
+New CLI commands: `nf N`, `mnl N`, `afe in|out`, `tuncap N`, `wdt N`,
+`pin on|off`, `save`, `reset`. Existing `checkint`, `maskoff`,
+`maskon`, `wd N`, `sr N`, `stat` work identically.
+
+**`pin on` is the resolution of the progress.md ratchet bug.**
+Verified live: with `wd 1 / sr 0 / pin on / maskoff`, four real `[D]`
+events arrived without WD getting bumped — first time the user-set
+filter values survive a storm. `tightenFilters() / loosenFilters() /
+raise+lowerNoiseFloor()` all short-circuit when `pin=1`. The 10-min
+software watchdog re-init via `initAS3935()` also re-applies
+`settings::live` instead of hardcoded NF=2/WD=2/SR=2, so saved values
+survive that path too.
+
+`SENSOR_WDT_MS` (was a `#define`) is now `settings::live.wdt_sec * 1000`
+so the re-init period is runtime-tunable via `wdt N` (60..3600 s).
+
+`settings::reset()` preserves `tuncap` — it's antenna calibration, not
+a behavioural default.
+
+Both C3 and C6 PIO envs build clean. Verified on C6 only.
 
 ## 2026-05-18 session — first real [L] of the project
 
@@ -52,8 +85,6 @@ bus, contention plausible. Note in case it shows up again.
 **Touchscreen note:** short flicks register as taps. Hit the swipe
 gesture more reliably with slower drags > ~150 ms. Not blocking; pre-
 existing UX issue.
-
-## Original symptom
 
 ## Original symptom
 
