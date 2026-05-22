@@ -65,7 +65,14 @@ void save() {
   close_();
 }
 
-void reset() { live = DATASHEET_DEFAULTS; applyNow(); }
+void reset() {
+  // Preserve tuncap — it's antenna calibration, not a behavioural knob.
+  // Resetting it would silently discard a saved tune.
+  uint8_t keepTuncap = live.tuncap;
+  live = DATASHEET_DEFAULTS;
+  live.tuncap = keepTuncap;
+  applyNow();
+}
 
 // -- net knobs --------------------------------------------------------
 

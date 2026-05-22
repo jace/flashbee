@@ -329,17 +329,34 @@ void applyWatchdogSpike() {
   maskWrite(REG_NF_WDG, WDTH_MASK, watchdogLvl & WDTH_MASK);
   maskWrite(REG_CLSTAT_SREJ, SREJ_MASK, spikeRej & SREJ_MASK);
 }
+
+// Push the settings::live snapshot into the AS3935 registers (NF, WDTH,
+// SREJ, MIN_NUM_LIGH, MASK_DIST). TUN_CAP stays managed by activeTunCap
+// (antenna tuner) and AFE_GB by setAfeMode() / NVS_KEY_AFE.
+static void applyChipKnobs(const settings::ChipKnobs& k) {
+  noiseFloor  = k.nf;
+  watchdogLvl = k.wd;
+  spikeRej    = k.sr;
+  writeReg(REG_NF_WDG, (noiseFloor << 4) | (watchdogLvl & WDTH_MASK));
+  maskWrite(REG_CLSTAT_SREJ, MIN_NUM_LIGH_MASK | SREJ_MASK,
+            (k.mnl << 4) | (k.sr & SREJ_MASK));
+  maskWrite(REG_LCO_INT, MASK_DIST_BIT, k.mask ? MASK_DIST_BIT : 0);
+}
+
 void tightenFilters() {
+  if (settings::live.pin) return;
   if (spikeRej < watchdogLvl) { if (spikeRej < 11) spikeRej++; }
   else                        { if (watchdogLvl < 10) watchdogLvl++; }
   applyWatchdogSpike();
 }
 void loosenFilters() {
+  if (settings::live.pin) return;
   if (spikeRej > watchdogLvl) { if (spikeRej > FILTER_FLOOR) spikeRej--; }
   else                        { if (watchdogLvl > FILTER_FLOOR) watchdogLvl--; }
   applyWatchdogSpike();
 }
 void raiseNoiseFloor() {
+  if (settings::live.pin) return;
   if (noiseFloor < 7) {
     noiseFloor++;
     maskWrite(REG_NF_WDG, NF_MASK, (noiseFloor << 4) & NF_MASK);
@@ -351,6 +368,7 @@ void raiseNoiseFloor() {
   }
 }
 void lowerNoiseFloor() {
+  if (settings::live.pin) return;
   if (noiseFloor > NOISE_FLOOR_FLOOR) {
     noiseFloor--;
     maskWrite(REG_NF_WDG, NF_MASK, (noiseFloor << 4) & NF_MASK);
@@ -390,25 +408,13 @@ bool initAS3935() {
   if (!maskWrite(REG_TUN_CAP, TUN_CAP_MASK, activeTunCap & TUN_CAP_MASK))
     return false;
 
-  // 5. NF + WDTH.
-  noiseFloor = 2; watchdogLvl = 2; spikeRej = 2;
-  if (!writeReg(REG_NF_WDG, (noiseFloor << 4) | (watchdogLvl & WDTH_MASK)))
-    return false;
-
-  // 6. MIN_NUM_LIGH = 0 (single strike), SREJ, preserving CL_STAT_EN /
-  // CL_STAT in bits [7:6].
-  if (!maskWrite(REG_CLSTAT_SREJ,
-                 MIN_NUM_LIGH_MASK | SREJ_MASK,
-                 (0 << 4) | (spikeRej & SREJ_MASK))) return false;
-
-  // 7. Mask disturbers in normal operation. Datasheet §8.5: the chip
-  // already rejects disturbers internally; INT_D is purely informational.
-  // Acting on every INT_D (tightenFilters) ratchets WD/SR to deafness
-  // in seconds during a real storm, so the second strike never gets
-  // through. Disturbers are NOT used by the antenna tuner either —
-  // tuning routes LCO to IRQ via DISP_LCO (REG_TUN_CAP bit 7), which
-  // is independent of MASK_DIST.
-  if (!maskWrite(REG_LCO_INT, MASK_DIST_BIT, MASK_DIST_BIT)) return false;
+  // 5-7. NF / WDTH / MIN_NUM_LIGH / SREJ / MASK_DIST from settings::live.
+  // Single source of truth — survives reboot, runtime-tunable via 'wd N',
+  // 'sr N', 'nf N', etc. Datasheet §8.5: MASK_DIST=1 in normal operation
+  // (the chip already rejects disturbers internally; INT_D is purely
+  // informational and acting on every INT_D ratchets WD/SR to deafness
+  // during a real storm).
+  applyChipKnobs(settings::live);
 
   // 8. Hook the hardware IRQ line. Order matters:
   //    (a) clear any latched event so INT isn't currently high;
@@ -1366,6 +1372,13 @@ void setup() {
   }
   prefs.end();
 
+  // settings registry — loads chip + net knobs from the same NVS namespace.
+  // registerApplyToChip wires CLI setters (wd/sr/nf/...) into the live
+  // chip registers; initAS3935() also calls applyChipKnobs(settings::live)
+  // so reboots and the 10-min watchdog re-init both honour saved values.
+  settings::load();
+  settings::registerApplyToChip(applyChipKnobs);
+
 #if !ENABLE_LIGHT_SLEEP
   // Force NEVER while Tier 3 is disabled so the UI doesn't claim a
   // sleep timeout is active when the firmware can't actually sleep.
@@ -1515,7 +1528,7 @@ void loop() {
     nfLastDecay = now;
     lowerNoiseFloor();
   }
-  if (now - lastIrqMs > SENSOR_WDT_MS) {
+  if (now - lastIrqMs > (uint32_t)settings::live.wdt_sec * 1000UL) {
     Serial.println("[WDT] no IRQ in watchdog window — re-init");
     sensorOk = initAS3935();
     lastIrqMs = now;
