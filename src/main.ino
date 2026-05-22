@@ -902,6 +902,30 @@ void pollSerialCmd() {
       } else if (buf.equalsIgnoreCase("maskon")) {
         maskWrite(REG_LCO_INT, MASK_DIST_BIT, MASK_DIST_BIT);
         Serial.println(F("[cmd] MASK_DIST=1 — disturbers suppressed"));
+      } else if (buf.startsWith("wd ") || buf.startsWith("WD ")) {
+        // Runtime watchdog threshold (WDTH, reg 0x01 bits 3:0). 0..15 valid;
+        // calibrated range is roughly 0..10. Lower = more sensitive to weak
+        // pulses (= candidate lightning instead of disturber). Reverts on
+        // next initAS3935() (watchdog re-init / sensor recovery).
+        int v = buf.substring(3).toInt();
+        if (v < 0 || v > 15) {
+          Serial.println(F("[cmd] wd: 0..15"));
+        } else {
+          watchdogLvl = (uint8_t)v;
+          maskWrite(REG_NF_WDG, WDTH_MASK, watchdogLvl & WDTH_MASK);
+          Serial.printf("[cmd] WDTH=%u\r\n", watchdogLvl);
+        }
+      } else if (buf.startsWith("sr ") || buf.startsWith("SR ")) {
+        // Runtime spike rejection (SREJ, reg 0x02 bits 3:0). Lower = real
+        // strikes more likely to survive classification. Reverts on re-init.
+        int v = buf.substring(3).toInt();
+        if (v < 0 || v > 15) {
+          Serial.println(F("[cmd] sr: 0..15"));
+        } else {
+          spikeRej = (uint8_t)v;
+          maskWrite(REG_CLSTAT_SREJ, SREJ_MASK, spikeRej & SREJ_MASK);
+          Serial.printf("[cmd] SREJ=%u\r\n", spikeRej);
+        }
       } else if (buf.equalsIgnoreCase("stat")) {
         uint8_t r0=0, r1=0, r2=0, r3=0, r7=0, r8=0;
         i2cRead(0x00, r0); i2cRead(0x01, r1); i2cRead(0x02, r2);
@@ -914,7 +938,7 @@ void pollSerialCmd() {
                       outdoorMode ? "OUT" : "IN", (unsigned long)strikeCount);
       } else if (buf.length() > 0) {
         Serial.print(F("[cmd] unknown: ")); Serial.println(buf);
-        Serial.println(F("[cmd] try: checkint | maskoff | maskon | stat"));
+        Serial.println(F("[cmd] try: checkint | maskoff | maskon | wd N | sr N | stat"));
       }
       buf = "";
     } else if (buf.length() < 24) {
