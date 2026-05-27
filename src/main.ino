@@ -15,6 +15,7 @@
 #include "net/ota.h"
 #include "net/remote_log.h"
 #include "net/mqtt.h"
+#include "profiles.h"
 using netlog::LOG;   // tee to Serial + ring buffer; republished over MQTT (wave 4)
 
 // ── Display ─────────────────────────────────────────────────────
@@ -224,7 +225,7 @@ bool     sensorOk     = false;
 bool     noiseFault   = false;
 uint8_t  activeAfeGb  = AS3935_AFE_GB;     // full reg byte value, bits [5:1]
 bool     outdoorMode  = (AS3935_AFE_GB == AFE_GB_OUTDOOR);
-const uint8_t AFE_OUTDOOR_GB = AFE_GB_OUTDOOR;   // for profiles.cpp (extern)
+extern const uint8_t AFE_OUTDOOR_GB = AFE_GB_OUTDOOR;   // for profiles.cpp (extern)
 uint8_t  i2cFailStreak = 0;
 
 uint8_t  activeTunCap = AS3935_TUN_CAP;   // overridden from NVS at boot
@@ -1391,6 +1392,7 @@ void setup() {
   netwifi::begin();
   netota::begin();   // lazy — actual OTA server starts once WiFi is up
   netmqtt::begin();  // lazy — connects once WiFi is up and a broker is set
+  profiles::begin();   // resolves & applies the operating profile (overrides loaded knobs)
 
 #if !ENABLE_LIGHT_SLEEP
   // Force NEVER while Tier 3 is disabled so the UI doesn't claim a
@@ -1448,6 +1450,7 @@ void loop() {
   netwifi::loop();   // non-blocking; runs even when the sensor is down
   netota::loop();    // starts the OTA server once WiFi connects, then handles
   netmqtt::loop();   // connects/reconnects to broker, publishes state every 10 s
+  profiles::tick();    // AUTO: re-resolve Station/Portable on WiFi change (debounced)
   uint32_t now = millis();
 
   if (!sensorOk) {

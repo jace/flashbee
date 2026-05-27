@@ -1,6 +1,7 @@
 #include "cli.h"
 #include "settings.h"
 #include "net/wifi.h"
+#include "profiles.h"
 
 // These are defined in main.ino in the global namespace. Declared here
 // so cli.cpp can call them without a header churn. strikeCount is `int`
@@ -219,6 +220,23 @@ bool parseAndExec(const String& raw, Print& out) {
     out.println(F("[cmd] ha_disc: on|off")); return true;
   }
 
+  if (line.equalsIgnoreCase("profile")) {
+    out.printf("[profile] mode=%s effective=%s\r\n",
+               profiles::modeName(profiles::mode()),
+               profiles::effectiveName(profiles::effective()));
+    return true;
+  }
+  if (line.startsWith("profile ")) {
+    profiles::Mode m;
+    if (profiles::parseMode(line.substring(8), m)) {
+      profiles::setMode(m);
+      out.printf("[cmd] profile=%s applied\r\n", profiles::modeName(m));
+    } else {
+      out.println(F("[cmd] profile: auto|station|portable|stormchase"));
+    }
+    return true;
+  }
+
   out.print(F("[cmd] unknown: ")); out.println(line);
   printHelp(out);
   return false;
@@ -229,7 +247,7 @@ void printHelp(Print& out) {
                 "nf N | mnl N | afe in|out | tuncap N | wdt N | pin on|off | "
                 "save | reset | stat | wifi SSID PASS | wifi off | id | "
                 "ota_pw PW | ota_pw off | mqtt HOST [PORT] [USER] [PASS] | "
-                "mqtt off | ha_disc on|off"));
+                "mqtt off | ha_disc on|off | profile auto|station|portable|stormchase"));
 }
 
 }  // namespace cli
