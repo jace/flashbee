@@ -209,6 +209,15 @@ bool parseAndExec(const String& raw, Print& out) {
                host.c_str(), port, user.c_str());
     return true;
   }
+  if (line.startsWith("ha_disc ")) {
+    bool on;
+    if (argOnOff(line, 8, on)) {
+      settings::setHaDisc(on);
+      out.printf("[cmd] ha_disc=%s — reconnect MQTT to publish\r\n", on ? "on" : "off");
+      return true;
+    }
+    out.println(F("[cmd] ha_disc: on|off")); return true;
+  }
 
   out.print(F("[cmd] unknown: ")); out.println(line);
   printHelp(out);
@@ -220,7 +229,7 @@ void printHelp(Print& out) {
                 "nf N | mnl N | afe in|out | tuncap N | wdt N | pin on|off | "
                 "save | reset | stat | wifi SSID PASS | wifi off | id | "
                 "ota_pw PW | ota_pw off | mqtt HOST [PORT] [USER] [PASS] | "
-                "mqtt off"));
+                "mqtt off | ha_disc on|off"));
 }
 
 }  // namespace cli

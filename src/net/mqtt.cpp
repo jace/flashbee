@@ -3,6 +3,7 @@
 #include "remote_log.h"
 #include "../settings.h"
 #include "../cli.h"
+#include "ha_discovery.h"
 #include <WiFi.h>
 #include <PubSubClient.h>
 
@@ -109,6 +110,7 @@ static void tryConnect() {
     publishAvail(true);
     publishStateNow();
     s_mq.subscribe(topic("cmd").c_str());
+    if (settings::getHaDisc()) ha::publishAll(s_mq, s_pfx);
     netlog::LOG.setPublishCb(publishLog);
     netlog::LOG.replay([](const char* line, size_t, void*) {
       s_mq.publish(topic("log").c_str(), line);
