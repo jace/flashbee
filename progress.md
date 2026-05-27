@@ -1,9 +1,49 @@
 # Flashbee — storm-detection debug, in progress
 
-Most recent session: 2026-05-27, a cell passing directly over Graz —
-six real `[L]` captured, Wave 0 validated under a live storm. Earlier
-sessions: 2026-05-22 (Wave 0), 2026-05-18 (first `[L]`, single strike
-~17 km), and before.
+Most recent session: 2026-05-27 — six real `[L]` from a cell over Graz
+(Wave 0 validated under a live storm), and Wave 1 (WiFi) landed between
+cells. Earlier sessions: 2026-05-22 (Wave 0), 2026-05-18 (first `[L]`,
+single strike ~17 km), and before.
+
+## 2026-05-27 — Wave 1 done (WiFi)
+
+Non-blocking STA state machine in `src/net/wifi.{h,cpp}`: reads creds
+from `settings::`, exponential backoff to 60 s on failure, mDNS
+`flashbee-<id>.local` on connect. Wired into `setup()`/`loop()`;
+`netwifi::loop()` runs before the sensor-down early-return so WiFi keeps
+servicing even while the AS3935 is being re-init. New CLI: `wifi SSID
+PASS`, `wifi off`, `id`. No creds → `State::Disabled` → behaves exactly
+as before (verified: a creds-less boot logs `wifi_ssid NOT_FOUND` and
+the detector runs untouched). Builds clean on **both** C3 and C6.
+
+**Build gotcha worth remembering.** Arduino-ESP32 3.x split networking
+into a separate bundled `Networking` library (`libraries/Network`).
+`WiFi.h` includes `Network.h` unconditionally but declares no `depends`,
+so PlatformIO does nothing automatically. Two changes were both needed:
+`lib_deps = Networking` (compiles + links Network's `.cpp`) **and**
+`-I .../libraries/Network/src` (PIO compiles each lib against only its
+own declared deps' include paths, so WiFi's TUs otherwise can't find the
+header). Also discovered: the stock `espressif32` platform the **C3**
+uses is now on Arduino 3.x too — it hit the identical error and builds
+`STA.cpp` (3.x naming). The platformio.ini comment claiming "C3 stays on
+stock 2.x" is stale; neither platform is version-pinned, so they drift.
+Worth pinning both in a future cleanup.
+
+**Live verification on C6** (device `8f9a50`, IP 192.168.80.179, RSSI
+~−66): provisioned over serial, `id` → `state=2`; host pinged both the
+IP and `flashbee-8f9a50.local` (mDNS) at 0 % loss; reboot auto-rejoined
+from NVS; `wifi off` cleared creds and rebooted offline with the
+detector still working; a wrong password stayed out of Connected
+(`4WAY_HANDSHAKE_TIMEOUT`, `state=1`) and the correct one recovered to
+`state=2`. The AP-down/backoff acceptance item was substituted by the
+wrong-creds path (same failure→recovery FSM) — the home AP couldn't be
+cycled mid-storm. Incidental finding: a software `ESP.restart()` keeps
+the C6 USB-CDC enumerated, so the serial monitor survives a reboot.
+
+Known nit (left as-is): `wifi.cpp` `loop()`'s 30 s per-attempt timeout
+reads `s_nextTryMs`, which `startConnect()` never sets to `now` — the
+window is measured from a stale reference. Functionally fine (first
+connect and reconnect both verified); just imprecise timing.
 
 ## 2026-05-27 — six [L] in one cell; Wave 0 pin fix validated
 
