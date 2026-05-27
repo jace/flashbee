@@ -1,10 +1,39 @@
 # Flashbee — storm-detection debug, in progress
 
 Most recent session: 2026-05-27 — six real `[L]` from a cell over Graz
-(Wave 0 validated under a live storm), and Waves 1 (WiFi), 2 (OTA),
-3 (log mux), 4 (MQTT) landed between cells — the device now publishes
-strikes + telemetry to the broker live. Earlier sessions: 2026-05-22
-(Wave 0), 2026-05-18 (first `[L]`, single strike ~17 km), and before.
+(Wave 0 validated under a live storm), then the **entire remote-ops
+refactor — Waves 1–5 — landed in one sitting between cells**: WiFi, OTA,
+log mux, MQTT, and HA discovery. The device now publishes strikes +
+telemetry to the home broker and auto-registers in Home Assistant.
+Earlier sessions: 2026-05-22 (Wave 0), 2026-05-18 (first `[L]`, single
+strike ~17 km), and before.
+
+## 2026-05-27 — Wave 5 done (HA discovery); remote-ops COMPLETE
+
+`src/net/ha_discovery.{h,cpp}`: publishes 5 retained Home Assistant
+discovery payloads (`homeassistant/sensor|binary_sensor/<obj>/config`)
+for strikes, last distance (km), last energy, RSSI (dBm), and a
+noise-fault binary sensor — all grouped under one HA device
+"Flashbee <id>", referencing `flashbee/<id>/state` + `/availability`.
+Published from `mqtt tryConnect()` once connected, gated by `ha_disc
+on|off` (NVS). Verified live: all 5 configs landed on broker
+192.168.80.7 as valid retained JSON under device "Flashbee 8f9a50".
+
+**Remote-ops feature complete (Waves 0–5).** End-to-end on the C6:
+USB-flash → `wifi`/`ota_pw`/`mqtt`/`ha_disc` over serial → joins WiFi,
+OTA-flashable over the air, publishes availability/state/event/log to
+MQTT, executes commands from the `cmd` topic, and auto-discovers in HA.
+All five post-Wave-0 waves were built, OTA/USB-flashed, and
+hardware-verified in this session, several of them while a storm cell
+sat directly overhead (so the very telemetry being wired up was carrying
+real `[L]` events to the broker as it was built).
+
+Deferred (per spec / noted follow-ups): HA `number`/`select` entities
+for adjusting knobs from the dashboard (v1.1); captive-portal
+provisioning; TLS to broker; per-`[D]` event rate-limiting (a storm
+emits hundreds). Platforms still aren't version-pinned — pin both
+`espressif32` (C3) and the pioarduino platform (C6) to stop Arduino-core
+drift (the stale C3 "stays on 2.x" comment is the warning sign).
 
 ## 2026-05-27 — Wave 4 done (MQTT) — IT PUSHES NOW
 
