@@ -1,9 +1,31 @@
 # Flashbee — storm-detection debug, in progress
 
 Most recent session: 2026-05-27 — six real `[L]` from a cell over Graz
-(Wave 0 validated under a live storm), and Wave 1 (WiFi) landed between
-cells. Earlier sessions: 2026-05-22 (Wave 0), 2026-05-18 (first `[L]`,
-single strike ~17 km), and before.
+(Wave 0 validated under a live storm), and Waves 1 (WiFi) + 2 (OTA)
+landed between cells. Earlier sessions: 2026-05-22 (Wave 0), 2026-05-18
+(first `[L]`, single strike ~17 km), and before.
+
+## 2026-05-27 — Wave 2 done (OTA)
+
+ArduinoOTA server in `src/net/ota.{h,cpp}`, gated by an NVS-stored
+password (`ota_pw`). Once WiFi is up it listens on
+`flashbee-<id>.local:3232`; empty password = OTA disabled. Wired into
+`setup()`/`loop()` after netwifi. CLI: `ota_pw PW`, `ota_pw off`. Added
+`[env:*_ota]` espota upload envs — the OTA password is kept OUT of the
+repo (placeholder `--auth=CHANGEME`; override per run with
+`PLATFORMIO_UPLOAD_FLAGS=--auth=...`). ArduinoOTA needed no extra build
+fix beyond Wave 1's `Network` `-I`/lib_deps.
+
+Two bugs fixed vs the plan draft: (1) `ota_pw off` must be matched before
+the generic `ota_pw ` prefix or it sets the password to the literal
+"off"; (2) `loop()` reprinted "no password set" every iteration on a
+connected device with no pw — added a one-shot `s_disabled` latch.
+
+**Live verified on C6**: USB-flashed, `ota_pw` set, `[ota] listening`
+confirmed; an OTA upload over WiFi ran to 100 %, the device rebooted
+(`SW_CPU`) into the new image and re-listened; empty-pw logs the disabled
+line exactly once; a wrong `--auth` is rejected (`Authenticating… FAIL`).
+The USB-CDC serial monitor survives the OTA `SW_CPU` reboot.
 
 ## 2026-05-27 — Wave 1 done (WiFi)
 
