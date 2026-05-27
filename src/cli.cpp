@@ -178,6 +178,37 @@ bool parseAndExec(const String& raw, Print& out) {
                pw.length());
     return true;
   }
+  if (line.equalsIgnoreCase("mqtt off")) {
+    settings::setMqttHost("");
+    out.println(F("[cmd] MQTT disabled — reboot to apply"));
+    return true;
+  }
+  if (line.startsWith("mqtt ")) {
+    // mqtt HOST [PORT] [USER] [PASS]
+    String tail = line.substring(5); tail.trim();
+    int sp = tail.indexOf(' ');
+    String host = (sp < 0) ? tail : tail.substring(0, sp);
+    String rest = (sp < 0) ? String() : tail.substring(sp + 1);
+    String port_s, user, pw;
+    if (rest.length()) {
+      sp = rest.indexOf(' ');
+      port_s = (sp < 0) ? rest : rest.substring(0, sp);
+      rest   = (sp < 0) ? String() : rest.substring(sp + 1);
+    }
+    if (rest.length()) {
+      sp = rest.indexOf(' ');
+      user = (sp < 0) ? rest : rest.substring(0, sp);
+      pw   = (sp < 0) ? String() : rest.substring(sp + 1);
+    }
+    uint16_t port = port_s.length() ? (uint16_t)port_s.toInt() : 1883;
+    settings::setMqttHost(host);
+    settings::setMqttPort(port);
+    settings::setMqttUser(user);
+    settings::setMqttPw(pw);
+    out.printf("[cmd] MQTT cfg saved (host=%s port=%u user=%s) — reboot to apply\r\n",
+               host.c_str(), port, user.c_str());
+    return true;
+  }
 
   out.print(F("[cmd] unknown: ")); out.println(line);
   printHelp(out);
@@ -188,7 +219,8 @@ void printHelp(Print& out) {
   out.println(F("[cmd] try: checkint | maskoff | maskon | wd N | sr N | "
                 "nf N | mnl N | afe in|out | tuncap N | wdt N | pin on|off | "
                 "save | reset | stat | wifi SSID PASS | wifi off | id | "
-                "ota_pw PW | ota_pw off"));
+                "ota_pw PW | ota_pw off | mqtt HOST [PORT] [USER] [PASS] | "
+                "mqtt off"));
 }
 
 }  // namespace cli

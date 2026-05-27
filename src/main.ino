@@ -14,6 +14,7 @@
 #include "net/wifi.h"
 #include "net/ota.h"
 #include "net/remote_log.h"
+#include "net/mqtt.h"
 using netlog::LOG;   // tee to Serial + ring buffer; republished over MQTT (wave 4)
 
 // ── Display ─────────────────────────────────────────────────────
@@ -1388,6 +1389,7 @@ void setup() {
   // command, so a creds-less device behaves exactly as before.
   netwifi::begin();
   netota::begin();   // lazy — actual OTA server starts once WiFi is up
+  netmqtt::begin();  // lazy — connects once WiFi is up and a broker is set
 
 #if !ENABLE_LIGHT_SLEEP
   // Force NEVER while Tier 3 is disabled so the UI doesn't claim a
@@ -1444,6 +1446,7 @@ void loop() {
   pollSerialCmd();
   netwifi::loop();   // non-blocking; runs even when the sensor is down
   netota::loop();    // starts the OTA server once WiFi connects, then handles
+  netmqtt::loop();   // connects/reconnects to broker, publishes state every 10 s
   uint32_t now = millis();
 
   if (!sensorOk) {
@@ -1496,12 +1499,14 @@ void loop() {
       //   the power-saving timers from ever reaching their goal.
       if (reason == INT_NH) {
         LOG.println("[NH] noise floor too high");
+        netmqtt::publishEvent("NH", 0, 0);
         raiseNoiseFloor();
         senseLastAdj = now;
         nfLastDecay  = now;
         if (noiseFault) markActivity();   // wake to show ENV TOO NOISY
       } else if (reason == INT_D) {
         LOG.println("[D] disturber");
+        netmqtt::publishEvent("D", 0, 0);
         tightenFilters();
         senseLastAdj = now;
         // silent — no markActivity
@@ -1526,6 +1531,7 @@ void loop() {
         LOG.printf("strike #%d d=0x%02X e=%lu%s\r\n",
                    strikeCount, d, (unsigned long)e,
                    close ? " [CLOSE]" : "");
+        netmqtt::publishEvent("L", d, e);
         markActivity();
         flashScreen();
       }
