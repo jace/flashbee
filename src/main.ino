@@ -13,6 +13,8 @@
 #include "cli.h"
 #include "net/wifi.h"
 #include "net/ota.h"
+#include "net/remote_log.h"
+using netlog::LOG;   // tee to Serial + ring buffer; republished over MQTT (wave 4)
 
 // ── Display ─────────────────────────────────────────────────────
 TFT_eSPI    tft = TFT_eSPI();
@@ -1106,7 +1108,7 @@ void setAfeMode(uint8_t gbValue) {
   prefs.begin(NVS_NAMESPACE, false);
   prefs.putUChar(NVS_KEY_AFE, activeAfeGb);
   prefs.end();
-  Serial.printf("[afe] mode -> %s\r\n", outdoorMode ? "OUTDOOR" : "INDOOR");
+  LOG.printf("[afe] mode -> %s\r\n", outdoorMode ? "OUTDOOR" : "INDOOR");
 }
 
 // Clear NF/WD/SR back to defaults, clear AS3935 lightning stats (datasheet
@@ -1493,13 +1495,13 @@ void loop() {
       //   NF-ratchet events happen silently so they don't prevent
       //   the power-saving timers from ever reaching their goal.
       if (reason == INT_NH) {
-        Serial.println("[NH] noise floor too high");
+        LOG.println("[NH] noise floor too high");
         raiseNoiseFloor();
         senseLastAdj = now;
         nfLastDecay  = now;
         if (noiseFault) markActivity();   // wake to show ENV TOO NOISY
       } else if (reason == INT_D) {
-        Serial.println("[D] disturber");
+        LOG.println("[D] disturber");
         tightenFilters();
         senseLastAdj = now;
         // silent — no markActivity
@@ -1521,9 +1523,9 @@ void loop() {
           lastCloseStrikeMs = now;
           Serial.println("⚠ CLOSE STRIKE - SHELTER NOW");
         }
-        Serial.printf("strike #%d d=0x%02X e=%lu%s\r\n",
-                      strikeCount, d, (unsigned long)e,
-                      close ? " [CLOSE]" : "");
+        LOG.printf("strike #%d d=0x%02X e=%lu%s\r\n",
+                   strikeCount, d, (unsigned long)e,
+                   close ? " [CLOSE]" : "");
         markActivity();
         flashScreen();
       }
@@ -1539,7 +1541,7 @@ void loop() {
     lowerNoiseFloor();
   }
   if (now - lastIrqMs > (uint32_t)settings::live.wdt_sec * 1000UL) {
-    Serial.println("[WDT] no IRQ in watchdog window — re-init");
+    LOG.println("[WDT] no IRQ in watchdog window — re-init");
     sensorOk = initAS3935();
     lastIrqMs = now;
   }
