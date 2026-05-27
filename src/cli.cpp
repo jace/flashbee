@@ -165,6 +165,19 @@ bool parseAndExec(const String& raw, Print& out) {
     netwifi::applyCreds();
     return true;
   }
+  // "off" check must precede the generic "ota_pw " prefix, else `ota_pw off`
+  // would be read as a password literally equal to "off".
+  if (line.equalsIgnoreCase("ota_pw off")) {
+    settings::setOtaPw("");
+    out.println(F("[cmd] OTA disabled — reboot to apply")); return true;
+  }
+  if (line.startsWith("ota_pw ")) {
+    String pw = line.substring(7); pw.trim();
+    settings::setOtaPw(pw);
+    out.printf("[cmd] OTA pw set (%u chars) — reboot to apply\r\n",
+               pw.length());
+    return true;
+  }
 
   out.print(F("[cmd] unknown: ")); out.println(line);
   printHelp(out);
@@ -174,7 +187,8 @@ bool parseAndExec(const String& raw, Print& out) {
 void printHelp(Print& out) {
   out.println(F("[cmd] try: checkint | maskoff | maskon | wd N | sr N | "
                 "nf N | mnl N | afe in|out | tuncap N | wdt N | pin on|off | "
-                "save | reset | stat | wifi SSID PASS | wifi off | id"));
+                "save | reset | stat | wifi SSID PASS | wifi off | id | "
+                "ota_pw PW | ota_pw off"));
 }
 
 }  // namespace cli

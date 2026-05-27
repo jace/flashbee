@@ -12,6 +12,7 @@
 #include "settings.h"
 #include "cli.h"
 #include "net/wifi.h"
+#include "net/ota.h"
 
 // ── Display ─────────────────────────────────────────────────────
 TFT_eSPI    tft = TFT_eSPI();
@@ -1384,6 +1385,7 @@ void setup() {
   // (State::Disabled) until a network is provisioned via the `wifi`
   // command, so a creds-less device behaves exactly as before.
   netwifi::begin();
+  netota::begin();   // lazy — actual OTA server starts once WiFi is up
 
 #if !ENABLE_LIGHT_SLEEP
   // Force NEVER while Tier 3 is disabled so the UI doesn't claim a
@@ -1439,6 +1441,7 @@ void setup() {
 void loop() {
   pollSerialCmd();
   netwifi::loop();   // non-blocking; runs even when the sensor is down
+  netota::loop();    // starts the OTA server once WiFi connects, then handles
   uint32_t now = millis();
 
   if (!sensorOk) {
