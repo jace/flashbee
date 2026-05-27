@@ -224,6 +224,7 @@ bool     sensorOk     = false;
 bool     noiseFault   = false;
 uint8_t  activeAfeGb  = AS3935_AFE_GB;     // full reg byte value, bits [5:1]
 bool     outdoorMode  = (AS3935_AFE_GB == AFE_GB_OUTDOOR);
+const uint8_t AFE_OUTDOOR_GB = AFE_GB_OUTDOOR;   // for profiles.cpp (extern)
 uint8_t  i2cFailStreak = 0;
 
 uint8_t  activeTunCap = AS3935_TUN_CAP;   // overridden from NVS at boot
