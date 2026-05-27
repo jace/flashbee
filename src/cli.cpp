@@ -1,5 +1,6 @@
 #include "cli.h"
 #include "settings.h"
+#include "net/wifi.h"
 
 // These are defined in main.ino in the global namespace. Declared here
 // so cli.cpp can call them without a header churn. strikeCount is `int`
@@ -137,6 +138,33 @@ bool parseAndExec(const String& raw, Print& out) {
     settings::reset();
     out.println(F("[cmd] defaults restored (not yet saved)")); return true;
   }
+  if (line.equalsIgnoreCase("id")) {
+    out.printf("[id] %s  host=%s.local  ip=%s  rssi=%d  state=%d\r\n",
+               settings::deviceId(), netwifi::hostname().c_str(),
+               netwifi::ip().c_str(), netwifi::rssi(), (int)netwifi::state());
+    return true;
+  }
+  if (line.equalsIgnoreCase("wifi off")) {
+    settings::setWifiSsid("");
+    settings::setWifiPw("");
+    out.println(F("[cmd] wifi creds cleared — rebooting"));
+    delay(200); ESP.restart();
+    return true;
+  }
+  if (line.startsWith("wifi ")) {
+    // expected: "wifi SSID PASS"  (PASS may contain spaces — take rest of line)
+    String tail = line.substring(5);
+    int sp = tail.indexOf(' ');
+    if (sp <= 0) { out.println(F("[cmd] wifi <ssid> <pass>")); return true; }
+    String ssid = tail.substring(0, sp);
+    String pw   = tail.substring(sp + 1);
+    ssid.trim(); pw.trim();
+    settings::setWifiSsid(ssid);
+    settings::setWifiPw(pw);
+    out.printf("[cmd] wifi creds saved (ssid=%s) — reconnecting\r\n", ssid.c_str());
+    netwifi::applyCreds();
+    return true;
+  }
 
   out.print(F("[cmd] unknown: ")); out.println(line);
   printHelp(out);
@@ -146,7 +174,7 @@ bool parseAndExec(const String& raw, Print& out) {
 void printHelp(Print& out) {
   out.println(F("[cmd] try: checkint | maskoff | maskon | wd N | sr N | "
                 "nf N | mnl N | afe in|out | tuncap N | wdt N | pin on|off | "
-                "save | reset | stat"));
+                "save | reset | stat | wifi SSID PASS | wifi off | id"));
 }
 
 }  // namespace cli

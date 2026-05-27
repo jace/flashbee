@@ -11,6 +11,7 @@
 #include <driver/gpio.h>
 #include "settings.h"
 #include "cli.h"
+#include "net/wifi.h"
 
 // ── Display ─────────────────────────────────────────────────────
 TFT_eSPI    tft = TFT_eSPI();
@@ -1379,6 +1380,11 @@ void setup() {
   settings::load();
   settings::registerApplyToChip(applyChipKnobs);
 
+  // Non-blocking STA bring-up. Reads creds from settings; a no-op
+  // (State::Disabled) until a network is provisioned via the `wifi`
+  // command, so a creds-less device behaves exactly as before.
+  netwifi::begin();
+
 #if !ENABLE_LIGHT_SLEEP
   // Force NEVER while Tier 3 is disabled so the UI doesn't claim a
   // sleep timeout is active when the firmware can't actually sleep.
@@ -1432,6 +1438,7 @@ void setup() {
 // ── Loop ───────────────────────────────────────────────────────
 void loop() {
   pollSerialCmd();
+  netwifi::loop();   // non-blocking; runs even when the sensor is down
   uint32_t now = millis();
 
   if (!sensorOk) {
