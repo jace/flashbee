@@ -1,5 +1,46 @@
 # Flashbee — storm-detection debug, in progress
 
+## 2026-05-27 — Operating profiles (Phase A) done
+
+After the storm, addressed the false-positive drift it exposed (the
+frozen storm-chase config flooded phantom "overhead" strikes once the
+storm passed / indoors). Re-read the full AS3935 datasheet (spec:
+`docs/superpowers/specs/2026-05-27-operating-profiles-design.md`; plan:
+`docs/superpowers/plans/2026-05-27-operating-profiles.md`) and built an
+operating-profile system replacing the indoor/outdoor "mode":
+
+- **Profiles** (`src/profiles.{h,cpp}`): STATION / PORTABLE / STORMCHASE,
+  all AFE=Outdoor. Auto-selected by WiFi association (Station when
+  associated, Portable otherwise; 60 s boot-transient, 30 s debounce).
+  STORMCHASE is manual-only. Applying a profile drives the chip via the
+  `settings::` setters; **leaving STORMCHASE auto-restores a safe preset,
+  so the post-storm flood cannot recur.**
+- **MIN_NUM_LIGHTNING as the false-alarm lever** (the datasheet knob we'd
+  never used): STATION runs chip `MNL=1` (=5 strikes/15 min) so isolated
+  noise never raises `INT_L` → HA stays clean. PORTABLE runs `MNL=0`
+  (every strike) + a firmware **two-stage** alert: quiet ACTIVITY
+  indicator on early strikes, escalate to the SHELTER overlay on a close
+  strike or ≥5 strikes/15 min.
+- **Control surface:** `profile auto|station|portable|stormchase` over
+  CLI and the MQTT `cmd` topic; `profile`/`profile_mode` in the `state`
+  JSON; an HA `select` entity; the TFT indoor/outdoor button repurposed
+  into a profile selector (on-device control when off-WiFi). A
+  `simstrike N` debug command injects synthetic strikes for testing.
+
+**Verified on hardware (OTA-flashed):** boot auto-resolves Station
+(`MNL=1 WD=2 SR=2 MASK=1 PIN=0`); `simstrike` ×4 → ACTIVITY, 5th →
+SHELTER; Station ignores simstrikes (two-stage inactive); STORMCHASE =
+`WD=1 SR=0 MNL=0 MASK=0 PIN=1`; `profile auto` after stormchase restores
+the Station preset; `state` JSON carries `profile`/`profile_mode`; the HA
+`select` config is published retained. Built clean on C3 and C6.
+Remaining to confirm with eyes-on: the TFT profile button + main-screen
+profile label. Phase B (VBUS-gated power saving) not yet started.
+
+Implemented via subagent-driven development; spec/quality review caught
+and fixed: a `setMode(auto)` creds-vs-association bug, an unvalidated NVS
+enum cast, a `const` external-linkage issue on `AFE_OUTDOOR_GB`, and a
+two-stage window-empty stage-reset / countdown bug.
+
 Most recent session: 2026-05-27 — six real `[L]` from a cell over Graz
 (Wave 0 validated under a live storm), then the **entire remote-ops
 refactor — Waves 1–5 — landed in one sitting between cells**: WiFi, OTA,
