@@ -2,8 +2,44 @@
 
 Most recent session: 2026-05-27 — six real `[L]` from a cell over Graz
 (Wave 0 validated under a live storm), and Waves 1 (WiFi), 2 (OTA),
-3 (log mux) landed between cells. Earlier sessions: 2026-05-22 (Wave 0),
-2026-05-18 (first `[L]`, single strike ~17 km), and before.
+3 (log mux), 4 (MQTT) landed between cells — the device now publishes
+strikes + telemetry to the broker live. Earlier sessions: 2026-05-22
+(Wave 0), 2026-05-18 (first `[L]`, single strike ~17 km), and before.
+
+## 2026-05-27 — Wave 4 done (MQTT) — IT PUSHES NOW
+
+`src/net/mqtt.{h,cpp}` via PubSubClient. Publishes `availability` (LWT
+retained), retained `state` JSON every 10 s, per-event `event` JSON
+(`L`/`D`/`NH`), and a `log` topic mirroring `netlog::LOG` (with
+ring-buffer replay on connect). Subscribes to `cmd` and feeds it through
+`cli::parseAndExec(line, LOG)`, so every serial command is reachable
+over MQTT and its output streams back on `log`. Broker is runtime-
+configurable via `mqtt HOST [PORT] [USER] [PASS]` → NVS; nothing
+hardcoded. Topic prefix `flashbee/<id>` (e.g. `flashbee/8f9a50`).
+
+Two bugs fixed vs plan draft: (1) the `extern` globals
+(`strikeCount`/`lastStrikeMs`/`lastEnergy`/`noiseFault`/`outdoorMode`)
+must be at GLOBAL scope, not inside `namespace netmqtt`, or they name
+`netmqtt::*` and fail to link; (2) reused the existing global
+`lastDistRaw` for `last_dist_km` instead of the plan's redundant new
+`lastDistanceKm`.
+
+**Live verified against broker 192.168.80.7** (anonymous; the home
+broker, set at runtime — *not* hardcoded): `availability online`,
+retained `state` JSON, and live `log`+`event` streams during an active
+overhead cell. `mosquitto_pub .../cmd -m 'stat'` and `-m 'maskon'`
+executed on-device and round-tripped — the `maskon` flip showed up in
+the next retained `state` (`mask:true`). Broker-down resilience tested
+on a *local* throwaway broker (did NOT kill the production broker):
+device rode through a broker outage (uptime continuous), backed off,
+and auto-reconnected when the broker returned, resuming telemetry. LWT
+is registered (retained `offline` observed); it can't be seen by killing
+the broker itself (a dead broker can't deliver the will).
+
+Watch-outs: one `event` is published per `[D]` disturber — during a
+storm that's hundreds of messages; fine for Mosquitto but consider
+rate-limiting/aggregation before it clutters HA. Broker creds for `.7`
+are anonymous here; `mqtt HOST PORT USER PASS` supports auth when needed.
 
 ## 2026-05-27 — Wave 3 done (log multiplexer)
 
