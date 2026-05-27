@@ -221,6 +221,15 @@ uint32_t lastStrikeMs      = 0;
 uint32_t lastCloseStrikeMs = 0;   // 0 = no close strike seen yet
 float    radarAngle        = 0;
 
+// Two-stage portable alert (only active when profiles::effective()==Portable).
+enum class AlertStage : uint8_t { Idle, Activity, Shelter };
+AlertStage alertStage = AlertStage::Idle;
+static const uint32_t ALERT_WINDOW_MS = 15UL * 60UL * 1000UL;  // datasheet 15 min
+static const uint8_t  ALERT_CONFIRM_N = 5;                      // strikes → Shelter
+static uint32_t alertStrikeTimes[ALERT_CONFIRM_N];              // ring of recent strike ms
+static uint8_t  alertStrikeHead = 0;
+static uint8_t  alertStrikeCount = 0;                           // valid entries in window
+
 bool     sensorOk     = false;
 bool     noiseFault   = false;
 uint8_t  activeAfeGb  = AS3935_AFE_GB;     // full reg byte value, bits [5:1]
@@ -505,10 +514,16 @@ void drawUI() {
 
   // Danger-window calculation: did we see a close strike in the
   // last 30 minutes? If yes, the whole UI flips into alarm mode.
+  // In Portable mode, the two-stage alert can also force the Shelter overlay.
   uint32_t nowMs = millis();
-  bool dangerActive = (lastCloseStrikeMs > 0) &&
-                      ((nowMs - lastCloseStrikeMs) < DANGER_WINDOW_MS);
-  uint32_t dangerElapsed = dangerActive ? (nowMs - lastCloseStrikeMs) : 0;
+  bool portableShelter = (profiles::effective() == profiles::Effective::Portable) &&
+                         (alertStage == AlertStage::Shelter);
+  bool dangerActive = portableShelter ||
+                      ((lastCloseStrikeMs > 0) &&
+                       ((nowMs - lastCloseStrikeMs) < DANGER_WINDOW_MS));
+  // Count-escalated Shelter (no close strike) has lastCloseStrikeMs==0 — don't
+  // render device uptime as "elapsed since close strike".
+  uint32_t dangerElapsed = (dangerActive && lastCloseStrikeMs > 0) ? (nowMs - lastCloseStrikeMs) : 0;
 
   float pct = (lastEnergy > 0) ? constrain(lastEnergy / 2097151.0f, 0.f, 1.f) : 0;
   drawGaugeArc(spr, energyColor(lastEnergy), pct);
@@ -546,6 +561,19 @@ void drawUI() {
     bool blinkOn = (nowMs / 500) & 1;
     spr.setTextColor(blinkOn ? C_RED : C_ORANGE, C_BG);
     spr.drawString("!! SHELTER !!", CX, 16);
+  } else if (profiles::effective() == profiles::Effective::Portable &&
+             alertStage == AlertStage::Activity) {
+    // Quiet activity indicator: storm building, not yet shelter-worthy.
+    spr.setTextColor(C_ORANGE, C_BG);
+    char actBuf[32];
+    if (lastDistRaw == DIST_UNKNOWN || strikeCount == 0) {
+      snprintf(actBuf, sizeof(actBuf), "ACTIVITY");
+    } else if (lastDistRaw == DIST_OVERHEAD) {
+      snprintf(actBuf, sizeof(actBuf), "ACTIVITY  <6 km");
+    } else {
+      snprintf(actBuf, sizeof(actBuf), "ACTIVITY  %u km", (unsigned)lastDistRaw);
+    }
+    spr.drawString(actBuf, CX, 16);
   } else {
     spr.setTextColor(C_GREY, C_BG);
     spr.drawString("LIGHTNING DETECTOR", CX, 16);
@@ -1444,6 +1472,43 @@ void setup() {
   drawUI();
 }
 
+// Returns nothing; updates alertStage based on this strike. `close` is the
+// same close-strike flag computed in the IRQ handler.
+static void alertOnStrike(uint32_t now, bool close) {
+  if (profiles::effective() != profiles::Effective::Portable) return;
+  // prune expired entries
+  uint8_t kept = 0;
+  for (uint8_t i = 0; i < alertStrikeCount; i++) {
+    uint8_t idx = (alertStrikeHead + ALERT_CONFIRM_N - alertStrikeCount + i) % ALERT_CONFIRM_N;
+    if ((int32_t)(now - alertStrikeTimes[idx]) <= (int32_t)ALERT_WINDOW_MS) kept++;
+  }
+  alertStrikeCount = kept;
+  if (alertStrikeCount == 0) alertStage = AlertStage::Idle;  // window emptied → fresh start
+  // record this strike
+  alertStrikeTimes[alertStrikeHead] = now;
+  alertStrikeHead = (alertStrikeHead + 1) % ALERT_CONFIRM_N;
+  if (alertStrikeCount < ALERT_CONFIRM_N) alertStrikeCount++;
+
+  if (close || alertStrikeCount >= ALERT_CONFIRM_N) {
+    alertStage = AlertStage::Shelter;
+  } else if (alertStage == AlertStage::Idle) {
+    alertStage = AlertStage::Activity;
+  }
+  netlog::LOG.printf("[alert] stage=%s n=%u\r\n",
+                     alertStage == AlertStage::Shelter ? "SHELTER" :
+                     alertStage == AlertStage::Activity ? "ACTIVITY" : "IDLE",
+                     alertStrikeCount);
+}
+
+void simulateStrike(uint8_t distKm) {
+  uint32_t now = millis();
+  bool close = (distKm == DIST_OVERHEAD) || (distKm >= 5 && distKm <= CLOSE_STRIKE_KM);
+  lastDistRaw = distKm; lastEnergy = 1000; lastStrikeMs = now; strikeCount++;
+  netlog::LOG.printf("strike #%d d=0x%02X e=%lu%s (sim)\r\n", strikeCount, distKm,
+             (unsigned long)lastEnergy, close ? " [CLOSE]" : "");
+  alertOnStrike(now, close);
+}
+
 // ── Loop ───────────────────────────────────────────────────────
 void loop() {
   pollSerialCmd();
@@ -1536,6 +1601,7 @@ void loop() {
                    strikeCount, d, (unsigned long)e,
                    close ? " [CLOSE]" : "");
         netmqtt::publishEvent("L", d, e);
+        alertOnStrike(now, close);
         markActivity();
         flashScreen();
       }
@@ -1549,6 +1615,14 @@ void loop() {
   if (now - nfLastDecay > NF_DECAY_MS) {
     nfLastDecay = now;
     lowerNoiseFloor();
+  }
+  if (alertStage != AlertStage::Idle && alertStrikeCount > 0) {
+    // if the most recent strike is older than the window, reset
+    uint8_t lastIdx = (alertStrikeHead + ALERT_CONFIRM_N - 1) % ALERT_CONFIRM_N;
+    if ((int32_t)(now - alertStrikeTimes[lastIdx]) > (int32_t)ALERT_WINDOW_MS) {
+      alertStage = AlertStage::Idle;
+      alertStrikeCount = 0;
+    }
   }
   if (now - lastIrqMs > (uint32_t)settings::live.wdt_sec * 1000UL) {
     LOG.println("[WDT] no IRQ in watchdog window — re-init");

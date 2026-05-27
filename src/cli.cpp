@@ -10,6 +10,7 @@
 extern void runIntPinCheck();
 extern bool i2cRead(uint8_t reg, uint8_t& v);
 extern void setAfeMode(uint8_t gbValue);
+extern void simulateStrike(uint8_t distKm);
 extern int  strikeCount;
 extern bool outdoorMode;
 
@@ -236,6 +237,12 @@ bool parseAndExec(const String& raw, Print& out) {
     }
     return true;
   }
+  if (line.startsWith("simstrike ")) {
+    int km = line.substring(10).toInt();
+    simulateStrike((uint8_t)km);
+    out.printf("[cmd] simulated strike d=%d km\r\n", km);
+    return true;
+  }
 
   out.print(F("[cmd] unknown: ")); out.println(line);
   printHelp(out);
@@ -247,7 +254,8 @@ void printHelp(Print& out) {
                 "nf N | mnl N | afe in|out | tuncap N | wdt N | pin on|off | "
                 "save | reset | stat | wifi SSID PASS | wifi off | id | "
                 "ota_pw PW | ota_pw off | mqtt HOST [PORT] [USER] [PASS] | "
-                "mqtt off | ha_disc on|off | profile auto|station|portable|stormchase"));
+                "mqtt off | ha_disc on|off | profile auto|station|portable|stormchase"
+                " | simstrike N"));
 }
 
 }  // namespace cli
