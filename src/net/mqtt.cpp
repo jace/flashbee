@@ -3,6 +3,7 @@
 #include "remote_log.h"
 #include "../settings.h"
 #include "../cli.h"
+#include "../profiles.h"
 #include "ha_discovery.h"
 #include <WiFi.h>
 #include <PubSubClient.h>
@@ -53,13 +54,13 @@ void publishEvent(const char* kind, uint8_t dist_km, uint32_t energy) {
 void publishStateNow() {
   if (!s_connected) return;
   const auto& k = settings::live;
-  char buf[384];
+  char buf[448];
   snprintf(buf, sizeof(buf),
     "{\"uptime_s\":%lu,\"rssi\":%d,\"ip\":\"%s\",\"fw\":\"" __DATE__ "\","
     "\"afe\":\"%s\",\"nf\":%u,\"wd\":%u,\"sr\":%u,\"mnl\":%u,\"mask\":%s,"
     "\"tuncap\":%u,\"pin\":%s,"
     "\"strikes\":%lu,\"last_strike_s\":%lu,\"last_dist_km\":%u,\"last_e\":%lu,"
-    "\"noise_fault\":%s}",
+    "\"noise_fault\":%s,\"profile\":\"%s\",\"profile_mode\":\"%s\"}",
     (unsigned long)(millis() / 1000),
     netwifi::rssi(),
     netwifi::ip().c_str(),
@@ -70,7 +71,9 @@ void publishStateNow() {
     lastStrikeMs ? (unsigned long)((millis() - lastStrikeMs) / 1000) : 0UL,
     lastDistRaw,
     (unsigned long)lastEnergy,
-    noiseFault ? "true" : "false");
+    noiseFault ? "true" : "false",
+    profiles::effectiveName(profiles::effective()),
+    profiles::modeName(profiles::mode()));
   s_mq.publish(topic("state").c_str(), buf, true);
   s_lastStateMs = millis();
 }
