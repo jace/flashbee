@@ -15,7 +15,12 @@ FIFO = '/tmp/bee_cmd'
 
 # Initial storm settings — the 2026-05-18 combo that produced the first [L],
 # plus pin on (Wave 0) so the tightenFilters ratchet can't undo wd/sr.
-SETUP = ['stat', 'afe out', 'wd 1', 'sr 0', 'pin on', 'maskoff', 'save', 'stat']
+# Pass 'noinit' as the 3rd arg to attach read-only (just `stat`, no writes) —
+# use this to inspect NVS-survived state without re-applying anything.
+if 'noinit' in sys.argv:
+    SETUP = ['stat']
+else:
+    SETUP = ['stat', 'afe out', 'wd 1', 'sr 0', 'pin on', 'maskoff', 'save', 'stat']
 
 if not os.path.exists(FIFO):
     os.mkfifo(FIFO)
