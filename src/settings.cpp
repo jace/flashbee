@@ -119,6 +119,12 @@ bool   getHaDisc() {
 void   setHaDisc(bool v) {
   openRW(); s_prefs.putBool("ha_disc", v); close_();
 }
+uint8_t getProfileMode() {
+  openRO(); uint8_t v = s_prefs.getUChar("profile_mode", 0); close_(); return v;
+}
+void setProfileMode(uint8_t v) {
+  openRW(); s_prefs.putUChar("profile_mode", v); close_();
+}
 
 const char* deviceId() {
   if (s_id[0]) return s_id;

@@ -78,6 +78,10 @@ String getMqttPfx();           // returns default "flashbee/<id>" if unset
 void   setMqttPfx(const String& v);
 bool   getHaDisc();
 void   setHaDisc(bool v);
+// Operating-profile mode: 0=AUTO, 1=STATION, 2=PORTABLE, 3=STORMCHASE.
+// Default AUTO. The profiles module owns the meaning; settings just stores it.
+uint8_t getProfileMode();
+void    setProfileMode(uint8_t v);
 
 // Device id: lowercase hex of last 3 bytes of WiFi STA MAC, no separator.
 // Computed once at boot from WiFi.macAddress(); cached.
