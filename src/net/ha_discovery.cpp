@@ -48,6 +48,26 @@ void publishAll(PubSubClient& mq, const String& pfx) {
   snprintf(obj, sizeof(obj), "flashbee_%s_noise_fault", id);
   one(mq, "binary_sensor", obj, "Flashbee noise fault", nullptr,
       "{{ 'ON' if value_json.noise_fault else 'OFF' }}", "problem", pfx);
+
+  {
+    char topic[160];
+    snprintf(topic, sizeof(topic),
+             "homeassistant/select/flashbee_%s_profile/config", id);
+    char payload[640];
+    snprintf(payload, sizeof(payload),
+      "{\"name\":\"Flashbee profile\","
+      "\"uniq_id\":\"flashbee_%s_profile\","
+      "\"stat_t\":\"%s/state\","
+      "\"avty_t\":\"%s/availability\","
+      "\"val_tpl\":\"{{ value_json.profile_mode }}\","
+      "\"cmd_t\":\"%s/cmd\","
+      "\"cmd_tpl\":\"profile {{ value }}\","
+      "\"options\":[\"auto\",\"station\",\"portable\",\"stormchase\"],"
+      "\"dev\":{\"ids\":[\"flashbee_%s\"],\"name\":\"Flashbee %s\","
+      "\"mf\":\"hklein\",\"mdl\":\"AS3935\"}}",
+      id, pfx.c_str(), pfx.c_str(), pfx.c_str(), id, id);
+    mq.publish(topic, payload, true);
+  }
 }
 
 }  // namespace ha
