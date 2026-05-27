@@ -1,8 +1,48 @@
 # Flashbee — storm-detection debug, in progress
 
-Most recent session: 2026-05-22, Wave 0 of the remote-ops refactor.
-Previous sessions were 2026-05-18 (during an active overhead storm
-~10 km north of Graz) and earlier.
+Most recent session: 2026-05-27, a cell passing directly over Graz —
+six real `[L]` captured, Wave 0 validated under a live storm. Earlier
+sessions: 2026-05-22 (Wave 0), 2026-05-18 (first `[L]`, single strike
+~17 km), and before.
+
+## 2026-05-27 — six [L] in one cell; Wave 0 pin fix validated
+
+Resumed after a host crash with the bee still on USB. Device came up
+on its saved NVS state from Wave 0 (`AFE=OUT WD=1 PIN=1`); re-applied
+`sr 0` + `maskoff` over serial and saved. Working profile for the
+session: `NF=2 WD=1 SR=0 MASK=0 AFE=OUT PIN=1`.
+
+A storm cell tracked directly overhead. **Six `[L]` in ~7 minutes**,
+the project's first multi-strike capture and first under Wave 0 fw:
+
+| #  | dist  | energy  |
+|----|-------|---------|
+| 1  | 14 km | 32653   |
+| 2  | 12 km | 43313   |
+| 3  | 5 km  | 207564  |
+| 4  | 1 km  | 336605  |
+| 5  | 1 km  | 90081   |
+| 6  | 1 km  | 4967    |
+
+Distance/energy matched the on-device display to the digit (user
+confirmed 14 km/33k and 12 km/43k against the TFT) — AFE well
+calibrated at TUN_CAP=9.
+
+**The headline: 540 `[D]` disturbers during the cell and WD never
+moved off 1.** Pre-Wave-0 the `tightenFilters()` ratchet would have
+walked WD to 10 within seconds of that flood and gone silent — exactly
+the failure mode of the 2026-05-09/10 session. `pin on` held it. This
+is the second storm (n>1) confirming OUTDOOR + WD=1 + SR=0, so the
+"bake WD=1/SR=0 into OUTDOOR init defaults" item below now has the
+evidence it was waiting for. No I²C glitches, no panics this session
+(contrast 2026-05-18's one-off `ESP_ERR_INVALID_STATE`).
+
+Capture tooling: `tools/bee_monitor.py` opens the USB-CDC console
+without asserting DTR/RTS (one reset on open is unavoidable on the
+C6 USB-serial-JTAG), timestamps + tees to a logfile, and reads
+commands from a `/tmp/bee_cmd` FIFO so filters can be tuned live
+without reopening the port. This serial log is the de-facto remote
+log until Wave 4 (MQTT) lands. Session log: `storm-2026-05-27.log`.
 
 ## 2026-05-22 — Wave 0 done (settings registry + CLI extraction)
 
