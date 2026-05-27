@@ -253,11 +253,10 @@ uint32_t touchDownMs   = 0;
 // even when the underlying value didn't visibly change.
 enum ButtonId : int8_t {
   BTN_NONE    = -1,
-  BTN_INDOOR  = 0,
-  BTN_OUTDOOR = 1,
-  BTN_TIMEOUT = 2,
-  BTN_SLEEP   = 3,
-  BTN_RESET   = 4,
+  BTN_PROFILE = 0,
+  BTN_TIMEOUT = 1,
+  BTN_SLEEP   = 2,
+  BTN_RESET   = 3,
 };
 ButtonId flashButton    = BTN_NONE;
 uint32_t flashUntilMs   = 0;
@@ -583,8 +582,10 @@ void drawUI() {
     spr.setTextColor(C_RED, C_BG);
     spr.drawString("ENV TOO NOISY", CX, 27);
   } else {
-    String tuneStr = (outdoorMode ? "OUT " : "IN  ");
-    tuneStr += "WD:" + String(watchdogLvl) + " SR:" + String(spikeRej);
+    // Show active profile name (upper-cased) + chip knobs.
+    String effName = String(profiles::effectiveName(profiles::effective()));
+    effName.toUpperCase();
+    String tuneStr = effName + " WD:" + String(watchdogLvl) + " SR:" + String(spikeRej);
     bool tight = (watchdogLvl > 5 || spikeRej > 5);
     spr.setTextColor(tight ? C_ORANGE : C_DIM, C_BG);
     spr.drawString(tuneStr, CX, 27);
@@ -1197,15 +1198,19 @@ void flashFeedback(ButtonId which) {
 void onTap(int16_t x, int16_t y) {
   Serial.printf("[touch] tap %d,%d screen=%u\r\n", x, y, (unsigned)currentScreen);
   if (currentScreen != SCREEN_SETTINGS) return;
-  // INDOOR:  x[40..110]  y[38..66]
-  if (x >= 40 && x <= 110 && y >= 38 && y <= 66) {
-    setAfeMode(AFE_GB_INDOOR);
-    flashFeedback(BTN_INDOOR);
-  }
-  // OUTDOOR: x[130..200] y[38..66]
-  else if (x >= 130 && x <= 200 && y >= 38 && y <= 66) {
-    setAfeMode(AFE_GB_OUTDOOR);
-    flashFeedback(BTN_OUTDOOR);
+  // PROFILE: x[40..200] y[38..66] — cycles auto→station→portable→stormchase→auto
+  if (x >= 40 && x <= 200 && y >= 38 && y <= 66) {
+    using M = profiles::Mode;
+    M next;
+    switch (profiles::mode()) {
+      case M::Auto:       next = M::Station;    break;
+      case M::Station:    next = M::Portable;   break;
+      case M::Portable:   next = M::Stormchase; break;
+      case M::Stormchase: next = M::Auto;        break;
+      default:            next = M::Auto;        break;
+    }
+    profiles::setMode(next);
+    flashFeedback(BTN_PROFILE);
   }
   // TIMEOUT tile: x[40..200] y[74..98]
   else if (x >= 40 && x <= 200 && y >= 74 && y <= 98) {
@@ -1284,36 +1289,24 @@ void drawSettings() {
   spr.setTextDatum(MC_DATUM);
   spr.setTextColor(C_GREY, C_BG);
   spr.setTextSize(1);
-  spr.drawString("AFE MODE", CX, 30);
+  spr.drawString("PROFILE", CX, 30);
 
   bool flashActive = (flashButton != BTN_NONE && millis() < flashUntilMs);
   char buf[40];
 
-  // INDOOR / OUTDOOR (row 1, y=38..66)
-  uint16_t inBorder  = !outdoorMode ? C_GOLD : C_DIM;
-  uint16_t outBorder = outdoorMode  ? C_GOLD : C_DIM;
-  bool flashIn  = flashActive && flashButton == BTN_INDOOR;
-  bool flashOut = flashActive && flashButton == BTN_OUTDOOR;
-
-  if (flashIn) {
-    spr.fillRoundRect(40, 38, 70, 28, 5, C_GOLD);
+  // PROFILE button (row 1, y=38..66) — full-width tile, cycles on tap.
+  bool flashProfile = flashActive && flashButton == BTN_PROFILE;
+  String modeLabel = String(profiles::modeName(profiles::mode()));
+  modeLabel.toUpperCase();
+  if (flashProfile) {
+    spr.fillRoundRect(40, 38, 160, 28, 5, C_GOLD);
     spr.setTextColor(C_BG, C_GOLD);
   } else {
-    spr.drawRoundRect(40, 38, 70, 28, 5, inBorder);
-    if (!outdoorMode) spr.drawRoundRect(41, 39, 68, 26, 4, inBorder);
-    spr.setTextColor(!outdoorMode ? C_GOLD : C_GREY, C_BG);
+    spr.drawRoundRect(40, 38, 160, 28, 5, C_GOLD);
+    spr.drawRoundRect(41, 39, 158, 26, 4, C_GOLD);
+    spr.setTextColor(C_GOLD, C_BG);
   }
-  spr.drawString("INDOOR", 75, 52);
-
-  if (flashOut) {
-    spr.fillRoundRect(130, 38, 70, 28, 5, C_GOLD);
-    spr.setTextColor(C_BG, C_GOLD);
-  } else {
-    spr.drawRoundRect(130, 38, 70, 28, 5, outBorder);
-    if (outdoorMode) spr.drawRoundRect(131, 39, 68, 26, 4, outBorder);
-    spr.setTextColor(outdoorMode ? C_GOLD : C_GREY, C_BG);
-  }
-  spr.drawString("OUTDOOR", 165, 52);
+  spr.drawString(modeLabel.c_str(), CX, 52);
 
   // TIMEOUT tile (row 2, y=74..98)
   bool flashTimeout = flashActive && flashButton == BTN_TIMEOUT;
