@@ -1,9 +1,28 @@
 # Flashbee — storm-detection debug, in progress
 
 Most recent session: 2026-05-27 — six real `[L]` from a cell over Graz
-(Wave 0 validated under a live storm), and Waves 1 (WiFi) + 2 (OTA)
-landed between cells. Earlier sessions: 2026-05-22 (Wave 0), 2026-05-18
-(first `[L]`, single strike ~17 km), and before.
+(Wave 0 validated under a live storm), and Waves 1 (WiFi), 2 (OTA),
+3 (log mux) landed between cells. Earlier sessions: 2026-05-22 (Wave 0),
+2026-05-18 (first `[L]`, single strike ~17 km), and before.
+
+## 2026-05-27 — Wave 3 done (log multiplexer)
+
+`netlog::LOG` (`src/net/remote_log.{h,cpp}`): a `Print` subclass that
+tees every write to Serial AND a 16 KB ring buffer, flushing one
+publish-hook callback per complete line (wired to MQTT in Wave 4) and
+offering `replay()` to walk the ring oldest→newest for connect-time
+history. Migrated the chip-event print sites — `[L]` strike, `[D]`,
+`[NH]`, `[WDT]` re-init, `[afe]` mode — from `Serial.*` to `LOG.*`.
+UI/touch/sleep debug stays Serial-only (noisy, not useful remotely);
+the `CLOSE STRIKE` alert also stays on Serial (the strike line carries
+`[CLOSE]`).
+
+Bug fixed vs plan draft: the ring constant was named `LINE_MAX`, which
+is a POSIX `<limits.h>` macro on the C6 toolchain — renamed
+`LOG_LINE_MAX`. Verified after an OTA flash mid-storm: `[D]`,
+`strike #N`, and `[afe]` lines still print identically on Serial (LOG
+tees), so the ring now collects them silently. Firmware ~440 KB, far
+under the 1.9 MB app slot.
 
 ## 2026-05-27 — Wave 2 done (OTA)
 
