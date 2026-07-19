@@ -1339,6 +1339,13 @@ void drawSettings() {
   bool flashProfile = flashActive && flashButton == BTN_PROFILE;
   String modeLabel = String(profiles::modeName(profiles::mode()));
   modeLabel.toUpperCase();
+  // In AUTO, show what it currently resolves to (e.g. "AUTO > STATION") so the
+  // effective profile is visible without swiping to the main screen.
+  if (profiles::mode() == profiles::Mode::Auto) {
+    String eff = String(profiles::effectiveName(profiles::effective()));
+    eff.toUpperCase();
+    modeLabel += " > "; modeLabel += eff;
+  }
   if (flashProfile) {
     spr.fillRoundRect(40, 38, 160, 28, 5, C_GOLD);
     spr.setTextColor(C_BG, C_GOLD);
