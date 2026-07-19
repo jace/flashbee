@@ -1,4 +1,5 @@
 #include "cli.h"
+#include <Wire.h>
 #include "settings.h"
 #include "net/wifi.h"
 #include "profiles.h"
@@ -49,6 +50,31 @@ static void cmdStat(Print& out) {
              (long)strikeCount);
 }
 
+// Walk the I2C bus and report which addresses ACK. Used to discover
+// where the AS3935 actually sits — the DFRobot SEN0290 selects its
+// address (0x01/0x02/0x03) via an ADDR DIP switch whose default
+// position is not guaranteed to match the Seeed Grove board's 0x03.
+// Note on 0x00: with both DFRobot DIP switches OFF the part lands on
+// 0x00, which is the I2C general-call address and can't be probed
+// unambiguously here — if the AS3935 doesn't appear at 0x01..0x03,
+// flip one DIP switch to move it onto a real address and re-scan.
+static void cmdScan(Print& out) {
+  out.println(F("[scan] probing I2C 0x01..0x7F ..."));
+  uint8_t found = 0;
+  for (uint8_t addr = 0x01; addr < 0x78; addr++) {
+    Wire.beginTransmission(addr);
+    if (Wire.endTransmission() == 0) {
+      const char* note = "";
+      if (addr == 0x01 || addr == 0x02 || addr == 0x03) note = " <- AS3935?";
+      else if (addr == 0x2E)                            note = " <- touch (CHSC6X)";
+      out.printf("[scan]   0x%02X ACK%s\r\n", addr, note);
+      found++;
+    }
+  }
+  out.printf("[scan] done, %u device(s). Firmware talks to AS3935 at 0x03.\r\n",
+             found);
+}
+
 bool parseAndExec(const String& raw, Print& out) {
   String line = raw; line.trim();
   if (!line.length()) return false;
@@ -58,6 +84,7 @@ bool parseAndExec(const String& raw, Print& out) {
     runIntPinCheck(); return true;
   }
   if (line.equalsIgnoreCase("stat")) { cmdStat(out); return true; }
+  if (line.equalsIgnoreCase("scan")) { cmdScan(out); return true; }
   if (line.equalsIgnoreCase("help")) { printHelp(out); return true; }
 
   // -- chip knobs --
@@ -252,7 +279,7 @@ bool parseAndExec(const String& raw, Print& out) {
 void printHelp(Print& out) {
   out.println(F("[cmd] try: checkint | maskoff | maskon | wd N | sr N | "
                 "nf N | mnl N | afe in|out | tuncap N | wdt N | pin on|off | "
-                "save | reset | stat | wifi SSID PASS | wifi off | id | "
+                "save | reset | stat | scan | wifi SSID PASS | wifi off | id | "
                 "ota_pw PW | ota_pw off | mqtt HOST [PORT] [USER] [PASS] | "
                 "mqtt off | ha_disc on|off | profile auto|station|portable|stormchase"
                 " | simstrike N"));
