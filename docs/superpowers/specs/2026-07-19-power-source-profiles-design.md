@@ -77,6 +77,16 @@ investigation):
   ripple/stability signal is **rejected** — battery-only jitter ≈ phantom
   jitter, so impedance is not a usable discriminator.
 
+### Power switch (SW1) — orthogonal to detection
+
+Per the v1.1 schematic, the display's slide switch **SW1 gates `VSY5 → DC-DC`,
+downstream of the A0 sense node** — it does not sit between the battery and
+VBAT/A0. So A0 reads VBAT regardless of SW1, and SW1 can only open a series
+path, never pull VBAT low. With USB present the reading stays charger-held and
+high (above threshold → defers to WiFi); on battery with no USB, SW1-off just
+powers the device down. **SW1 cannot produce a false Portable** and needs no
+special handling.
+
 ## Architecture
 
 ### Signal — reuse the existing non-blocking battery read
