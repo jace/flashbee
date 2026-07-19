@@ -980,6 +980,47 @@ void updateBattery() {
   batteryMv = (v >= BAT_PLAUSIBLE_LO && v <= BAT_PLAUSIBLE_HI) ? v : 0;
 }
 
+// Diagnostic: sample A0 over a window and report the VBAT spread + a
+// per-second trace. A stable narrow band => a real battery; a wide
+// multi-second sawtooth (or an implausible level) => no cell present
+// (the ETA4054 refresh-cycling a phantom node at its float voltage).
+// Used to characterize battery-presence detection for power-source profiles.
+void reportBattery(Print& out, uint16_t secs) {
+  // Kept short: this samples synchronously and the ESP32-C3 is single-core,
+  // so it blocks loop() (UI, WiFi, sensor processing) for the whole window.
+  // Cap it, and pump drawUI() below so the panel doesn't visibly freeze.
+  if (secs == 0) secs = 3;                 // default window
+  if (secs > 10) secs = 10;                // clamp
+  uint16_t tapMin = 0xFFFF, tapMax = 0;
+  uint32_t sum = 0, n = 0;
+  uint32_t t0 = millis(), lastTick = 0;
+  out.printf("[bat] sampling %us — per-second VBAT mV:\r\n", secs);
+  while (millis() - t0 < (uint32_t)secs * 1000UL) {
+    uint16_t tap = (uint16_t)analogReadMilliVolts(BAT_ADC_PIN);
+    if (tap < tapMin) tapMin = tap;
+    if (tap > tapMax) tapMax = tap;
+    sum += tap; n++;
+    uint32_t el = millis() - t0;
+    if (el / 1000 != lastTick) {
+      lastTick = el / 1000;
+      out.printf("  t=%2lus  VBAT=%u\r\n",
+                 (unsigned long)lastTick, (unsigned)(tap * BAT_DIVIDER_NUM));
+    }
+    drawUI();       // redraw every iteration so the animation stays smooth
+    delay(25);      // ~drawUI + 25ms ≈ 20 fps, still ~20 samples/s
+  }
+  uint16_t tapMean = (uint16_t)(sum / (n ? n : 1));
+  uint16_t vmean = tapMean * BAT_DIVIDER_NUM;
+  out.printf("[bat] VBAT mV: min=%u mean=%u max=%u spread=%u\r\n",
+             (unsigned)(tapMin * BAT_DIVIDER_NUM), vmean,
+             (unsigned)(tapMax * BAT_DIVIDER_NUM),
+             (unsigned)((tapMax - tapMin) * BAT_DIVIDER_NUM));
+  out.printf("[bat] plausible[%u..%u]=%s  batteryMv=%u\r\n",
+             BAT_PLAUSIBLE_LO, BAT_PLAUSIBLE_HI,
+             (vmean >= BAT_PLAUSIBLE_LO && vmean <= BAT_PLAUSIBLE_HI) ? "yes" : "no",
+             batteryMv);
+}
+
 // ── Tier-2 backlight + panel sleep ─────────────────────────────
 // Driving D6 cuts the backlight when the Round Display v1.1 KE
 // switch is in the ON position. The GC9A01 controller is also

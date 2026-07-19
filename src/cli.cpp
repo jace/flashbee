@@ -9,6 +9,7 @@
 // in main.ino — match it here (extern type mismatch links but reads
 // wrong bytes).
 extern void runIntPinCheck();
+extern void reportBattery(Print& out, uint16_t secs);
 extern bool i2cRead(uint8_t reg, uint8_t& v);
 extern void setAfeMode(uint8_t gbValue);
 extern void simulateStrike(uint8_t distKm);
@@ -85,6 +86,10 @@ bool parseAndExec(const String& raw, Print& out) {
   }
   if (line.equalsIgnoreCase("stat")) { cmdStat(out); return true; }
   if (line.equalsIgnoreCase("scan")) { cmdScan(out); return true; }
+  if (line.equalsIgnoreCase("bat") || line.startsWith("bat ")) {
+    long s = 0; argInt(line, 4, s);
+    reportBattery(out, (uint16_t)s); return true;
+  }
   if (line.equalsIgnoreCase("help")) { printHelp(out); return true; }
 
   // -- chip knobs --
@@ -279,7 +284,7 @@ bool parseAndExec(const String& raw, Print& out) {
 void printHelp(Print& out) {
   out.println(F("[cmd] try: checkint | maskoff | maskon | wd N | sr N | "
                 "nf N | mnl N | afe in|out | tuncap N | wdt N | pin on|off | "
-                "save | reset | stat | scan | wifi SSID PASS | wifi off | id | "
+                "save | reset | stat | scan | bat | wifi SSID PASS | wifi off | id | "
                 "ota_pw PW | ota_pw off | mqtt HOST [PORT] [USER] [PASS] | "
                 "mqtt off | ha_disc on|off | profile auto|station|portable|stormchase"
                 " | simstrike N"));
