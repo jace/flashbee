@@ -108,6 +108,35 @@ over serial, stored in NVS, no touch-UI screen. Device advertises mDNS as
 The OTA env in `platformio.ini` hardcodes a hostname — update it to your
 board's `flashbee-<id>.local` before wireless OTA.
 
+## Development workflow (docs/superpowers)
+
+Non-trivial features follow a **spec → plan → implement** flow; the artifacts
+live under `docs/superpowers/`:
+
+- **`specs/*`** — approved design specs. **Authoritative** for topic/JSON
+  conventions, knob ranges, and **acceptance criteria**. They're grounded in
+  the AS3935 datasheet *and* dated field experiments (e.g. the 2026-05-27
+  false-positive storm that motivated the Station profile's
+  `MIN_NUM_LIGHTNING`). **Read the relevant spec before changing filters,
+  profiles, or the net control surface** — the knob values encode hard-won
+  lessons, not arbitrary defaults.
+- **`plans/*`** — task-by-task implementation plans that *reference* the spec
+  (they don't restate it). Steps use `- [ ]` checkboxes grouped into
+  dependency-ordered "waves"; each task names the **observable behavior to
+  confirm before committing**. Per each plan's header, work them with the
+  `superpowers:subagent-driven-development` (preferred) or
+  `superpowers:executing-plans` sub-skill.
+
+**Verification is hardware-in-the-loop** — there is no native test harness.
+For each task/wave: build the env(s), flash the board, and confirm the plan's
+stated observable behavior over the serial CLI and/or `mosquitto_sub`/`_pub`
+*before* committing. Commit per verified unit, not in one big drop.
+
+**Running records:**
+- `progress.md` — dated engineering journal; append a short entry when a
+  wave/feature lands (matches the existing `progress:` commits).
+- `critical-issues.md` — the datasheet-vs-firmware safety review log.
+
 ## Working style
 
 - Match the surrounding code: named register symbols (no magic `0x0x`),
