@@ -15,6 +15,7 @@ extern void setAfeMode(uint8_t gbValue);
 extern void simulateStrike(uint8_t distKm);
 extern int  strikeCount;
 extern bool outdoorMode;
+extern uint16_t batteryMv;
 
 namespace cli {
 
@@ -49,6 +50,10 @@ static void cmdStat(Print& out) {
              k.nf, k.wd, k.sr, k.mnl, k.mask ? 1 : 0, k.tuncap,
              k.wdt_sec, outdoorMode ? "OUT" : "IN", k.pin ? 1 : 0,
              (long)strikeCount);
+  out.printf("[stat] vbat_lo=%u mV vbat_mv=%u mV profile=%s eff=%s\r\n",
+             settings::getVbatPortableMv(), batteryMv,
+             profiles::modeName(profiles::mode()),
+             profiles::effectiveName(profiles::effective()));
 }
 
 // Walk the I2C bus and report which addresses ACK. Used to discover
@@ -156,6 +161,14 @@ bool parseAndExec(const String& raw, Print& out) {
       out.printf("[cmd] WDT=%lds\r\n", v); return true;
     }
     out.println(F("[cmd] wdt: 60..3600 (seconds)")); return true;
+  }
+  if (line.startsWith("vbatlo ")) {
+    if (argInt(line, 7, v)) {
+      settings::setVbatPortableMv((uint16_t)v);
+      out.printf("[cmd] vbat_lo=%u mV\r\n", settings::getVbatPortableMv());
+      return true;
+    }
+    out.println(F("[cmd] vbatlo: 2500..4100 (mV)")); return true;
   }
   if (line.startsWith("pin ")) {
     bool on;
@@ -283,7 +296,7 @@ bool parseAndExec(const String& raw, Print& out) {
 
 void printHelp(Print& out) {
   out.println(F("[cmd] try: checkint | maskoff | maskon | wd N | sr N | "
-                "nf N | mnl N | afe in|out | tuncap N | wdt N | pin on|off | "
+                "nf N | mnl N | afe in|out | tuncap N | wdt N | vbatlo N | pin on|off | "
                 "save | reset | stat | scan | bat | wifi SSID PASS | wifi off | id | "
                 "ota_pw PW | ota_pw off | mqtt HOST [PORT] [USER] [PASS] | "
                 "mqtt off | ha_disc on|off | profile auto|station|portable|stormchase"
