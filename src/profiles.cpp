@@ -6,6 +6,7 @@
 // From main.ino (global scope):
 extern void          setAfeMode(uint8_t gbValue);   // sets AFE_GB + outdoorMode
 extern const uint8_t AFE_OUTDOOR_GB;
+extern uint16_t      batteryMv;                      // non-blocking battery read
 
 namespace profiles {
 
@@ -53,6 +54,24 @@ static void apply(Effective e) {
 
 static bool assocNow() { return netwifi::state() == netwifi::State::Connected; }
 
+// Power-source gating (Phase B): below the configurable VBAT threshold a cell
+// is discharging -> Portable (a mains station physically can't be here); above
+// threshold+hysteresis -> the WiFi heuristic; inside the deadband, hold the
+// last decision so a cell resting at the boundary can't flap. batteryMv is
+// main.ino's non-blocking reading (0 = implausible / KE off).
+#ifndef VBAT_HYST_MV
+#define VBAT_HYST_MV 100
+#endif
+static Effective s_srcLatch = Effective::Portable;   // fail-safe default
+static Effective resolveAuto(bool assoc) {
+  Effective wifiPick = assoc ? Effective::Station : Effective::Portable;
+  if (batteryMv == 0) return wifiPick;               // KE off / implausible A0
+  uint16_t lo = settings::getVbatPortableMv();        // cached in settings; cheap
+  if      (batteryMv < lo)                s_srcLatch = Effective::Portable;
+  else if (batteryMv > lo + VBAT_HYST_MV) s_srcLatch = wifiPick;
+  return s_srcLatch;                                  // deadband: hold latch
+}
+
 void begin() {
   uint8_t raw = settings::getProfileMode();
   s_mode = (raw <= (uint8_t)Mode::Stormchase) ? (Mode)raw : Mode::Auto;  // guard corrupt/future NVS
@@ -90,7 +109,7 @@ void tick() {
   // Debounced association tracking (30 s stable before switching).
   if (assoc != s_lastAssoc) { s_lastAssoc = assoc; s_wifiChangeMs = now; return; }
   if ((int32_t)(now - s_wifiChangeMs) < 30000) return;
-  Effective want = assoc ? Effective::Station : Effective::Portable;
+  Effective want = resolveAuto(assoc);
   if (want != s_eff) apply(want);
 }
 
@@ -104,7 +123,7 @@ void setMode(Mode m) {
     // optimistic-Station carve-out is boot-only, in begin().) tick() handles
     // any later transition, debounced.
     bool assoc = assocNow();
-    apply(assoc ? Effective::Station : Effective::Portable);
+    apply(resolveAuto(assoc));
     s_lastAssoc = assoc; s_wifiChangeMs = millis();
   } else {
     apply(m == Mode::Station    ? Effective::Station :
