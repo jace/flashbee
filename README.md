@@ -64,6 +64,32 @@ the user's free GPIO when KE is off — either way, actively driving
 it would be wrong). D6 is driven for backlight. Override with
 `-DTFT_BL_PIN=<n>` if you wire it differently.
 
+### Alternative sensor: DFRobot Gravity SEN0290 (AS3935)
+
+When the Seeed Grove module is unavailable, the
+[DFRobot Gravity: Lightning Distance Sensor (SEN0290)](https://wiki.dfrobot.com/sen0290/)
+is a **verified drop-in** — same AS3935 silicon, and the firmware needs no
+changes. Bench-tested on a XIAO ESP32-C3 + Round Display v1.1 + SEN0290:
+
+- **Same I²C address, no config needed.** The SEN0290 selects its address
+  with an `ADDR` DIP switch, and at the **factory-default position (both
+  switches OFF)** it answers at `0x03` — exactly what the firmware expects.
+  Counterintuitively, OFF is the *connected* state; **leave the switches
+  alone.** Confirm with the `scan` serial command (added in this fork):
+  the AS3935 should appear at `0x03`.
+- **IRQ is easier to wire than on the Grove board.** The SEN0290 breaks
+  `IRQ` out as a labelled pin, so there's no Grove-connector surgery — just
+  run `IRQ → D2` alongside `3V3 / GND / SDA(D4) / SCL(D5)`.
+- **Power:** the module takes 3.3–5.5 V directly (no voltage-select jumper);
+  wire `VCC` to the XIAO **3V3** rail so the I²C lines idle at 3.3 V.
+- **Antenna must be re-tuned.** Both boards use a Coilcraft MA5532-AE 500 kHz
+  antenna, but `TUN_CAP` is per-physical-board — run `tune` (see
+  [antenna calibration](#first-time-setup--antenna-calibration)). This
+  fork's SEN0290 tuned to **`TUN_CAP=10` (~3905 Hz, −1 Hz off target)**.
+- **Mechanical:** the SEN0290 is a 7-pin Gravity breakout (`VCC, GND, SCL,
+  SDA, ADDR, IRQ, PWR`), not a Grove footprint — the enclosure needs a
+  redesign to fit it.
+
 > **Safety disclaimer.** This is a hobby device. Do **not** use it as your
 > sole basis for deciding whether it is safe to be outdoors. The AS3935 is
 > a statistical single-antenna detector with ±1 bin distance uncertainty
