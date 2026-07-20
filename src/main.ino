@@ -1019,6 +1019,27 @@ void reportBattery(Print& out, uint16_t secs) {
              BAT_PLAUSIBLE_LO, BAT_PLAUSIBLE_HI,
              (vmean >= BAT_PLAUSIBLE_LO && vmean <= BAT_PLAUSIBLE_HI) ? "yes" : "no",
              batteryMv);
+
+  // Fast-variance probe (missing-battery test): if the charge IC hunts with
+  // no cell to stabilize it, VBAT oscillates fast. Our slow trace above is
+  // 20-40 Hz and would alias that; sample raw analogRead at ~1 kHz for 50 ms
+  // to catch it. Rule of thumb (per the tip): raw count spread > 400 => no
+  // battery. Raw counts (0..4095), NOT mV — the divider means this threshold
+  // is board-specific and must be recharacterized before use as a decision.
+  {
+    int rmin = 4095, rmax = 0;
+    for (int i = 0; i < 50; i++) {
+      int r = analogRead(BAT_ADC_PIN);
+      if (r < rmin) rmin = r;
+      if (r > rmax) rmax = r;
+      delay(1);
+    }
+    int rspread = rmax - rmin;
+    out.printf("[bat] fast(1kHz/50ms) raw: min=%d max=%d spread=%d -> %s\r\n",
+               rmin, rmax, rspread,
+               rspread > 400 ? "HIGH (charge-IC oscillating? = no battery)"
+                             : "low (stable = battery present or quiet float)");
+  }
 }
 
 // ── Tier-2 backlight + panel sleep ─────────────────────────────
