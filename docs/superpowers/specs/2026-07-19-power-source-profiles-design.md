@@ -116,12 +116,14 @@ resolveAuto():          # hysteresis band = [lo, lo + VBAT_HYST_MV]
   -> latched
 ```
 
-- The threshold is a **configuration option**, not a hardcoded constant — it
-  is chemistry-dependent (see below). NVS-backed setting `vbat_portable_mv`,
-  runtime-settable via a `vbatlo <mv>` CLI command (and the MQTT `cmd` topic,
-  per remote-ops), published in the `state` JSON, with a build-time default
-  `-DVBAT_PORTABLE_MV` (default **3900**, Li-ion/LiPo). Range-check on set
-  (e.g. 2500–4100 mV).
+- The threshold is a **build-time constant** `-DVBAT_PORTABLE_MV` (default
+  **3900**, Li-ion/LiPo; LFP ~3000), alongside `VBAT_HYST_MV` (default 100). It
+  is a chemistry-**fixed** hardware value (see below), set once per build for the
+  cell type and never changed in the field — so it is deliberately **not** an NVS
+  setting, a CLI knob, or a telemetry field. (An earlier draft made it
+  runtime-tunable; that over-applied the remote-ops "everything tunable"
+  philosophy to what is really a hardware constant.) `stat` shows it read-only
+  for diagnostics.
 - **Hysteresis (required, not optional).** Measured: a mid-charge LiPo rests
   right at ~3.90 V and jitters ±15 mV across a 3.9 V line, and its flat curve
   lingers in the 3.7–3.9 V band. A bare threshold would flap. Use a deadband
@@ -201,12 +203,9 @@ battery-present cases require a cell attached:
 
 ## Open decisions (resolve before planning)
 
-1. **Default threshold `vbat_portable_mv`** — 3900 mV proposed for the Li-ion
-   default (126 mV margin); confirm after a battery-present `bat` trace. The
-   value is a runtime config option (see Architecture); this decision is only
-   the shipped default.
-4. **Config surface** — confirm the `vbatlo` CLI name and whether to expose it
-   over MQTT/HA `select`/number, or CLI + NVS only.
+1. **Default `-DVBAT_PORTABLE_MV`** — 3900 mV for the Li-ion default (126 mV
+   margin), confirmed by a battery-present `bat` trace. A build constant, not a
+   runtime setting (see Architecture). **Resolved.**
 2. **Station backlight policy** — force always-on, or keep the user's
    SCREEN timeout even on mains? (Light-sleep disabled either way.)
 3. **Battery-present validation** — attach a cell and re-run `bat` to confirm

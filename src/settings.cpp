@@ -126,25 +126,6 @@ void setProfileMode(uint8_t v) {
   openRW(); s_prefs.putUChar("profile_mode", v); close_();
 }
 
-// Power-source (Phase B): VBAT below this (mV) forces Portable in AUTO.
-// Chemistry-dependent — default Li-ion; LFP builds set ~3000. Overridable
-// at build time with -DVBAT_PORTABLE_MV=<mv>.
-#ifndef VBAT_PORTABLE_MV
-#define VBAT_PORTABLE_MV 3900
-#endif
-static uint16_t s_vbatLo = 0;       // cached (0 = not yet loaded from NVS)
-uint16_t getVbatPortableMv() {
-  if (s_vbatLo == 0) {
-    openRO(); s_vbatLo = s_prefs.getUShort("vbat_lo", VBAT_PORTABLE_MV); close_();
-  }
-  return s_vbatLo;                  // cheap after first load; safe to call per-tick
-}
-void setVbatPortableMv(uint16_t mv) {
-  if (mv < 2500) mv = 2500;         // clamp to a plausible single-cell window
-  if (mv > 4100) mv = 4100;
-  s_vbatLo = mv;                    // update cache first -> takes effect immediately
-  openRW(); s_prefs.putUShort("vbat_lo", mv); close_();
-}
 
 const char* deviceId() {
   if (s_id[0]) return s_id;

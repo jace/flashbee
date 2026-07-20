@@ -12,9 +12,15 @@ gated on the resolved profile.
 `profiles::tick()` AUTO resolve (which today returns `assoc ? Station :
 Portable`). It reads the already-non-blocking `batteryMv` (from
 `updateBattery()`), applies a hysteresis band around a configurable threshold,
-and falls back to the WiFi heuristic in the ambiguous/above-band region. A new
-`settings` knob (`vbat_portable_mv`) is surfaced over CLI + MQTT state. Tier-3
-light sleep is gated off in Station.
+and falls back to the WiFi heuristic in the ambiguous/above-band region. The
+threshold is a **build constant** (`-DVBAT_PORTABLE_MV`, in `profiles.h`), not a
+runtime knob — it's chemistry-fixed per build. Tier-3 light sleep is gated off in
+Station.
+
+> **Note (as-built):** an earlier draft of this plan made the threshold a runtime
+> NVS setting with a `vbatlo` CLI command and an MQTT `state` field (Tasks 1/3/4).
+> That was simplified — the threshold is a hardware constant, so it's a build flag
+> only, `stat` shows it read-only, and **Task 4 (MQTT) is dropped.**
 
 **Tech Stack:** Arduino-ESP32 (PlatformIO), AS3935 over I²C, PubSubClient MQTT,
 Seeed_GFX TFT. No new libraries. No native test harness — verification is
@@ -24,13 +30,12 @@ hardware-in-the-loop.
 is authoritative for the rule, the measured evidence, and acceptance criteria.
 
 **Resolved defaults** (spec "open decisions", settled here):
-- `vbat_portable_mv` default **3900** mV (Li-ion; data-backed — a 55% LiPo rests here).
-- `VBAT_HYST_MV` **100** mV, build constant (`-DVBAT_HYST_MV`).
+- `VBAT_PORTABLE_MV` default **3900** mV and `VBAT_HYST_MV` **100** mV — both
+  build constants in `profiles.h` (data-backed: a 55% LiPo rests at ~3900).
 - **Station power policy:** disable Tier-3 light sleep in Station (stay
   responsive for MQTT/OTA); **keep** the user's SCREEN backlight timeout in all
   profiles. Portable keeps the full power-saving stack.
-- **Config surface:** CLI `vbatlo` + NVS + MQTT `state`; HA `number` is an
-  optional stretch (Task 6).
+- **Config surface:** build flag only — no NVS/CLI/MQTT (see Note above).
 
 **Testing model:** Per task, build both envs and flash the C3
 (`pio run -e seeed_xiao_esp32c3 -t upload --upload-port /dev/cu.usbmodem2101`).

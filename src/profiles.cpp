@@ -59,14 +59,11 @@ static bool assocNow() { return netwifi::state() == netwifi::State::Connected; }
 // threshold+hysteresis -> the WiFi heuristic; inside the deadband, hold the
 // last decision so a cell resting at the boundary can't flap. batteryMv is
 // main.ino's non-blocking reading (0 = implausible / KE off).
-#ifndef VBAT_HYST_MV
-#define VBAT_HYST_MV 100
-#endif
 static Effective s_srcLatch = Effective::Portable;   // fail-safe default
 static Effective resolveAuto(bool assoc) {
   Effective wifiPick = assoc ? Effective::Station : Effective::Portable;
   if (batteryMv == 0) return wifiPick;               // KE off / implausible A0
-  uint16_t lo = settings::getVbatPortableMv();        // cached in settings; cheap
+  const uint16_t lo = VBAT_PORTABLE_MV;              // build constant (from profiles.h)
   if      (batteryMv < lo)                s_srcLatch = Effective::Portable;
   else if (batteryMv > lo + VBAT_HYST_MV) s_srcLatch = wifiPick;
   return s_srcLatch;                                  // deadband: hold latch

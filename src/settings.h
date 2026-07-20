@@ -82,10 +82,6 @@ void   setHaDisc(bool v);
 // Default AUTO. The profiles module owns the meaning; settings just stores it.
 uint8_t getProfileMode();
 void    setProfileMode(uint8_t v);
-// Power-source gating (Phase B): VBAT (mV) below which AUTO forces Portable.
-// Chemistry-dependent; persisted immediately. See setter for clamp range.
-uint16_t getVbatPortableMv();
-void     setVbatPortableMv(uint16_t mv);
 
 // Device id: lowercase hex of last 3 bytes of WiFi STA MAC, no separator.
 // Computed once at boot from WiFi.macAddress(); cached.
