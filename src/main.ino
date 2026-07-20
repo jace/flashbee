@@ -1712,7 +1712,10 @@ void loop() {
   // tested end-to-end on the board.
 #if ENABLE_LIGHT_SLEEP
   uint32_t sleepMs = SLEEP_OPTIONS_MS[sleepIdx];
-  if (!displayOn && !keepOn && sensorOk &&
+  // Station stays awake for MQTT/OTA responsiveness (it's mains-powered);
+  // Portable/Stormchase keep the full power-saving stack.
+  bool sleepAllowed = profiles::effective() != profiles::Effective::Station;
+  if (sleepAllowed && !displayOn && !keepOn && sensorOk &&
       sleepMs > 0 && idleMs > (int32_t)sleepMs) {
     enterLightSleep();
   }
