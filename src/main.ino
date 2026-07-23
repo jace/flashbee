@@ -1437,7 +1437,22 @@ void setup() {
   tft.init();
   tft.setRotation(0);
   tft.fillScreen(C_BG);
-  spr.createSprite(240, 240);
+
+  // Full-screen UI sprite. 240x240x2 = 115.2 KB needs one contiguous heap
+  // block, but the pioarduino (Arduino 3.3.9 / IDF 5.5.4) framework leaves the
+  // largest free block at ~114.7 KB — ~530 bytes short. createSprite() returns
+  // nullptr on failure and every later pushSprite() silently no-ops, freezing
+  // the panel on the last direct-TFT boot screen (the "stuck at outdoor mode"
+  // bug). Fall back to a full-screen 8-bit sprite (57.6 KB, fits easily) so the
+  // UI still renders — coarser color, but visible. Prefer 16-bit whenever the
+  // heap allows (e.g. a future framework that leaves a bigger block).
+  if (!spr.createSprite(240, 240)) {
+    Serial.printf("[ui] 16-bit sprite alloc failed (maxblk=%u) — using 8-bit\r\n",
+                  (unsigned)ESP.getMaxAllocHeap());
+    spr.setColorDepth(8);
+    if (!spr.createSprite(240, 240))
+      Serial.println("[ui] FATAL: sprite alloc failed even at 8-bit");
+  }
   spr.setTextFont(1);
   memset(tickEnergy, 0, sizeof(tickEnergy));
 
