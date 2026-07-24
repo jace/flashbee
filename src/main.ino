@@ -9,6 +9,7 @@
 #include <Preferences.h>
 #include <esp_sleep.h>
 #include <driver/gpio.h>
+#include "render_bands.h"
 #include "settings.h"
 #include "cli.h"
 #include "net/wifi.h"
@@ -127,6 +128,7 @@ TFT_eSprite spr = TFT_eSprite(&tft);
 #define TUNE_SETTLE_MS      60
 #define TUNE_PROMPT_MS      5000                        // 5 s on first boot
 #define TUNE_PROMPT_MS_SAVED 1500                       // 1.5 s on subsequent boots
+#define UI_FRAME_MS         40                          // main-screen redraw cap (~25 fps)
 
 #define SENSE_EASE_MS       15000UL   // loosen filters after quiet
 #define NF_DECAY_MS         60000UL   // drop NF after sustained quiet
@@ -270,6 +272,11 @@ void IRAM_ATTR as3935IrqHandler() { as3935IrqPending = true; }
 
 // Tier-2 backlight / inactivity state.
 bool     displayOn     = true;
+// Forces a redraw of the static SETTINGS screen (screen change, a setting
+// tapped, or wake). The animated main screen ignores it and redraws on its own
+// frame-rate cap. Keeps the loop from re-rendering a static screen every
+// iteration, which — with two-band rendering — starved touch polling.
+bool     uiDirty       = true;
 uint32_t lastActivityMs = 0;
 uint8_t  timeoutIdx    = TIMEOUT_DEFAULT_IDX;
 uint8_t  sleepIdx      = SLEEP_DEFAULT_IDX;
@@ -473,10 +480,27 @@ void drawGaugeTicks(TFT_eSprite &s, int count) {
     s.drawLine(x1, y1, x2, y2, 0x2945);
   }
 }
+
+// ── Two-band rendering ─────────────────────────────────────────
+// The UI sprite is half-height (240x120): a full 240x240x2 framebuffer is
+// 115.2 KB and won't fit the largest contiguous heap block the framework
+// leaves (~114.7 KB), but a half-height 16-bit buffer is only 57.6 KB and fits
+// with wide margin — so we keep smooth 16-bit colour. Scenes are authored in
+// normal full-screen 240x240 coordinates; drawBanded() renders each one twice,
+// shifting the sprite's drawing datum so screen rows [band*120 .. +119] land in
+// the buffer, then pushes each band to its panel row. render() must draw only
+// via spr.* with 0..239 coordinates and must NOT call fillSprite()/pushSprite().
+static const int16_t UI_BAND_H = 120;
+// drawBanded(lambda) renders a full-screen scene into the half-height sprite in
+// two bands (see renderBands() in render_bands.h). A macro, not a template
+// function, so the Arduino .ino auto-prototype generator doesn't choke on it;
+// variadic so lambda bodies may contain commas (e.g. snprintf args).
+#define drawBanded(...) renderBands(spr, UI_BAND_H, C_BG, __VA_ARGS__)
+
 void flashScreen() {
   for (int i = 0; i < 2; i++) {
-    spr.fillSprite(0x2945); spr.pushSprite(0, 0); delay(35);
-    spr.fillSprite(C_BG);   spr.pushSprite(0, 0); delay(20);
+    spr.fillSprite(0x2945); spr.pushSprite(0, 0); spr.pushSprite(0, UI_BAND_H); delay(35);
+    spr.fillSprite(C_BG);   spr.pushSprite(0, 0); spr.pushSprite(0, UI_BAND_H); delay(20);
   }
 }
 void drawBoot(const char* line1, const char* line2, uint16_t color) {
@@ -491,17 +515,17 @@ void drawBoot(const char* line1, const char* line2, uint16_t color) {
   tft.drawString(line2, CX, CY + 12);
 }
 void drawSensorLost() {
-  spr.fillSprite(C_BG);
-  spr.drawCircle(CX, CY, 118, C_DIMRING);
-  spr.setTextDatum(MC_DATUM);
-  spr.setTextColor(C_RED, C_BG);
-  spr.setTextSize(2);
-  spr.drawString("SENSOR", CX, CY - 18);
-  spr.drawString("LOST",   CX, CY + 4);
-  spr.setTextSize(1);
-  spr.setTextColor(C_GREY, C_BG);
-  spr.drawString("I2C fault - retrying", CX, CY + 32);
-  spr.pushSprite(0, 0);
+  drawBanded([] {
+    spr.drawCircle(CX, CY, 118, C_DIMRING);
+    spr.setTextDatum(MC_DATUM);
+    spr.setTextColor(C_RED, C_BG);
+    spr.setTextSize(2);
+    spr.drawString("SENSOR", CX, CY - 18);
+    spr.drawString("LOST",   CX, CY + 4);
+    spr.setTextSize(1);
+    spr.setTextColor(C_GREY, C_BG);
+    spr.drawString("I2C fault - retrying", CX, CY + 32);
+  });
 }
 
 // ── Main UI ────────────────────────────────────────────────────
@@ -509,12 +533,14 @@ void drawUI() {
   if (!sensorOk) { drawSensorLost(); return; }
   if (currentScreen == SCREEN_SETTINGS) { drawSettings(); return; }
 
-  spr.fillSprite(C_BG);
+  // One timestamp shared by both bands so the ripple animation doesn't tear at
+  // the y=120 seam.
+  uint32_t nowMs = millis();
+  drawBanded([&] {
 
   // Danger-window calculation: did we see a close strike in the
   // last 30 minutes? If yes, the whole UI flips into alarm mode.
   // In Portable mode, the two-stage alert can also force the Shelter overlay.
-  uint32_t nowMs = millis();
   bool portableShelter = (profiles::effective() == profiles::Effective::Portable) &&
                          (alertStage == AlertStage::Shelter);
   bool dangerActive = portableShelter ||
@@ -593,7 +619,7 @@ void drawUI() {
 
   // Hero distance.
   spr.setTextDatum(MC_DATUM);
-  bool stale = strikeCount > 0 && (millis() - lastStrikeMs) > DIST_STALE_MS;
+  bool stale = strikeCount > 0 && (nowMs - lastStrikeMs) > DIST_STALE_MS;
   uint16_t heroColor = dangerActive ? C_RED : (stale ? C_DIM : C_GOLD);
 
   if (strikeCount == 0) {
@@ -674,7 +700,7 @@ void drawUI() {
   spr.setTextSize(1);
   spr.drawString(stale ? "HISTORY (stale)" : "ENERGY HISTORY", CX, 212);
 
-  spr.pushSprite(0, 0);
+  });
 }
 
 // ── Antenna tune ───────────────────────────────────────────────
@@ -703,7 +729,7 @@ uint32_t measureLcoHz(uint8_t cap, uint16_t windowMs) {
 }
 
 void drawTuneProgress(uint8_t cap, uint32_t hz, int32_t dev) {
-  spr.fillSprite(C_BG);
+  drawBanded([&] {
   spr.drawCircle(CX, CY, 118, C_DIMRING);
   spr.setTextDatum(TC_DATUM);
   spr.setTextColor(C_GOLD, C_BG);
@@ -735,11 +761,11 @@ void drawTuneProgress(uint8_t cap, uint32_t hz, int32_t dev) {
   int filled = (int)((cap + 1) * bw / 16);
   spr.fillRect(bx, by, filled, bh, C_GOLD);
 
-  spr.pushSprite(0, 0);
+  });
 }
 
 void drawTuneResult(bool ok, uint8_t cap, uint32_t hz) {
-  spr.fillSprite(C_BG);
+  drawBanded([&] {
   spr.drawCircle(CX, CY, 118, C_DIMRING);
   spr.setTextDatum(TC_DATUM);
   spr.setTextColor(ok ? C_GREEN : C_RED, C_BG);
@@ -763,11 +789,11 @@ void drawTuneResult(bool ok, uint8_t cap, uint32_t hz) {
   spr.setTextColor(ok ? C_GREY : C_ORANGE, C_BG);
   spr.drawString(ok ? "saved to NVS" : "not saved", CX, 170);
   spr.drawString("rebooting...", CX, 190);
-  spr.pushSprite(0, 0);
+  });
 }
 
 void drawTuneError(const char* line1, const char* line2) {
-  spr.fillSprite(C_BG);
+  drawBanded([&] {
   spr.drawCircle(CX, CY, 118, C_DIMRING);
   spr.setTextDatum(MC_DATUM);
   spr.setTextColor(C_RED, C_BG);
@@ -776,7 +802,7 @@ void drawTuneError(const char* line1, const char* line2) {
   spr.setTextSize(1);
   spr.setTextColor(C_GREY, C_BG);
   spr.drawString(line2, CX, CY + 8);
-  spr.pushSprite(0, 0);
+  });
 }
 
 // Runs the full TUN_CAP sweep. Persists the best value to NVS if
@@ -1249,12 +1275,14 @@ bool touchReadPoint(int16_t &x, int16_t &y) {
 
 void onSwipe() {
   currentScreen = (currentScreen == SCREEN_MAIN) ? SCREEN_SETTINGS : SCREEN_MAIN;
+  uiDirty = true;   // redraw the newly-shown screen immediately
   Serial.printf("[touch] swipe -> screen=%u\r\n", (unsigned)currentScreen);
 }
 
 void flashFeedback(ButtonId which) {
   flashButton  = which;
   flashUntilMs = millis() + BTN_FLASH_MS;
+  uiDirty = true;   // a setting changed — refresh the settings screen
 }
 
 void onTap(int16_t x, int16_t y) {
@@ -1301,6 +1329,7 @@ void pollTouch() {
     if (wokeFromOff) {
       Serial.println("[wake] touch");
       touchPressed = false;
+      uiDirty = true;   // force an immediate redraw of whichever screen is up
       return;
     }
     int16_t rx, ry;
@@ -1340,7 +1369,7 @@ void pollTouch() {
 
 // ── Settings screen ────────────────────────────────────────────
 void drawSettings() {
-  spr.fillSprite(C_BG);
+  drawBanded([&] {
   spr.drawCircle(CX, CY, 119, C_DIMRING);
 
   spr.setTextDatum(TC_DATUM);
@@ -1427,7 +1456,7 @@ void drawSettings() {
            noiseFloor, watchdogLvl, spikeRej);
   spr.drawString(buf, CX, 200);
 
-  spr.pushSprite(0, 0);
+  });
 }
 
 // ── Setup ──────────────────────────────────────────────────────
@@ -1438,19 +1467,19 @@ void setup() {
   tft.setRotation(0);
   tft.fillScreen(C_BG);
 
-  // Full-screen UI sprite. 240x240x2 = 115.2 KB needs one contiguous heap
-  // block, but the pioarduino (Arduino 3.3.9 / IDF 5.5.4) framework leaves the
-  // largest free block at ~114.7 KB — ~530 bytes short. createSprite() returns
-  // nullptr on failure and every later pushSprite() silently no-ops, freezing
-  // the panel on the last direct-TFT boot screen (the "stuck at outdoor mode"
-  // bug). Fall back to a full-screen 8-bit sprite (57.6 KB, fits easily) so the
-  // UI still renders — coarser color, but visible. Prefer 16-bit whenever the
-  // heap allows (e.g. a future framework that leaves a bigger block).
-  if (!spr.createSprite(240, 240)) {
-    Serial.printf("[ui] 16-bit sprite alloc failed (maxblk=%u) — using 8-bit\r\n",
+  // Half-height UI sprite (240 x UI_BAND_H). A full 240x240x2 framebuffer is
+  // 115.2 KB and won't fit the largest contiguous heap block the pioarduino
+  // (Arduino 3.3.9 / IDF 5.5.4) framework leaves (~114.7 KB); a half-height
+  // 16-bit buffer is only 57.6 KB, so it fits with wide margin while keeping
+  // smooth colour. drawBanded() renders each full-screen scene into it in two
+  // vertical bands. The 8-bit fallback stays as a last resort but should never
+  // trigger at this size — createSprite()'s return was previously unchecked, so
+  // a failed alloc silently no-op'd every pushSprite() and froze the UI.
+  if (!spr.createSprite(240, UI_BAND_H)) {
+    Serial.printf("[ui] 16-bit band sprite alloc failed (maxblk=%u) — using 8-bit\r\n",
                   (unsigned)ESP.getMaxAllocHeap());
     spr.setColorDepth(8);
-    if (!spr.createSprite(240, 240))
+    if (!spr.createSprite(240, UI_BAND_H))
       Serial.println("[ui] FATAL: sprite alloc failed even at 8-bit");
   }
   spr.setTextFont(1);
@@ -1739,6 +1768,26 @@ void loop() {
   }
 #endif
 
-  if (displayOn) drawUI();
-  delay(20);
+  // Render cadence. Two-band rendering ~doubled per-frame draw cost and it
+  // blocks the single core, so re-rendering every loop starved touch polling
+  // (stuttery swipes). The animated main screen redraws on a frame-rate cap;
+  // the static settings screen redraws only when it changes (uiDirty / button
+  // flash) plus a slow 1 Hz tick for its live battery/filter readout. Skipping
+  // needless redraws keeps the loop free to sample touch.
+  static uint32_t lastDrawMs = 0;
+  static bool     wasFlashing = false;
+  if (displayOn) {
+    bool render;
+    if (currentScreen == SCREEN_SETTINGS) {
+      bool flashing = flashButton != BTN_NONE && (int32_t)(millis() - flashUntilMs) < 0;
+      bool slowTick = (int32_t)(now - lastDrawMs) >= 1000;
+      render = uiDirty || flashing || wasFlashing || slowTick;  // wasFlashing: 1 draw to clear
+      wasFlashing = flashing;
+    } else {
+      render = (int32_t)(now - lastDrawMs) >= UI_FRAME_MS;
+    }
+    if (render) { drawUI(); lastDrawMs = now; uiDirty = false; }
+  }
+  pollTouch();   // poll again after the (slow) render so a release/swipe isn't missed
+  delay(8);
 }
